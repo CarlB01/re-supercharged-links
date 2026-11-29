@@ -2,6 +2,7 @@
   --scl-padding: 0.15em; 
   --scl-curve: 0.15em;
   --scl-border: 0.0625em;
+  --scl-no-break: "\2060"; /* invisible 'glue-sign' between added icon and text prohibiting icon dangling on a separate line */
 }
 
 /* =========================================================================
@@ -134,10 +135,10 @@
 }
 
 .scl-with-before::before {
-  content: var(--scl-icon-before, ""); 
+  content: var(--scl-icon-before, "") var(--scl-no-break, ""); 
 }
 .scl-with-after::after { 
-  content: var(--scl-icon-after, ""); 
+  content: var(--scl-no-break, "") var(--scl-icon-after);
 }
 
 /* =========================================================================
