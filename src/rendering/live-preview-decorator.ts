@@ -515,58 +515,49 @@ export class LivePreviewDecorator {
 		}
 
 		const currentLine = view.state.doc.lineAt(node.from);
-		let targetPathToken = "";
-		let wikiEndPosition = node.to;
-		let isChainClosed = false; 
-		
-		// 🛠️ SKUDDSIKKER STRUKTUR-SKANNER:
-		// Vi sjekker om det finnes en alias-struktur i hele lenke-intervallet uten restriksjoner.
-		let hasAliasStructure = false;
+		const lineText = currentLine.text;
+		const pathStart = node.from;
 
-		syntaxTree(view.state).iterate({
-			from: node.from,
-			to: currentLine.to,
-			enter: (sibling: CodeMirrorNodeRef): boolean | void => {
-				if (isChainClosed) return true;
-				const sibName = sibling.name.toLowerCase();
-				
-				// Hent ut målstien/filnavnet fra det første gyldige segmentet
-				if (sibName.includes("hmd-internal-link") || sibName.includes("link-has-alias") || sibName.includes("cm-link-has-alias")) {
-					if (targetPathToken.length === 0) {
-						targetPathToken = view.state.doc.sliceString(sibling.from, sibling.to);
-					}
-				}
-				
-				// ⚡ BREMSESJEKK: Hvis et hvilket som helst token i kjeden er en pipe eller et alias, flagger vi det umiddelbart!
-				if (sibName.includes("alias") || sibName.includes("pipe")) {
-					hasAliasStructure = true;
-				}
-				
-				if (sibName.includes("formatting")) {
-					if (view.state.doc.sliceString(sibling.from, sibling.to) === "]]" && sibling.from >= node.to) {
-						wikiEndPosition = sibling.to;
-						isChainClosed = true;
-					}
-				}
-				return true;
-			}
-		});
 
-		if (targetPathToken.length === 0) {
-			targetPathToken = view.state.doc.sliceString(node.from, node.to);
-		}
+		// 1. Finn slutt på wikilenke (']]') og eventuell pipe ('|') direkte i linjeteksten (0 tree-traversal)
+		const relPathStart = pathStart - currentLine.from;
+		const closeIdx = lineText.indexOf("]]", relPathStart);
+		const wikiEndPosition = closeIdx !== -1 ? currentLine.from + closeIdx + 2 : node.to;
+		const contentEnd = closeIdx !== -1 ? currentLine.from + closeIdx : node.to;
 
-		const file: TFile | null = resolveLinkFile(this.app, targetPathToken, state.activeFileBasename, false);
-		
-		if (file === null) {
-			state.processedRanges.add(nodeRangeKey)
+		const pipeIdx = lineText.indexOf("|", relPathStart);
+		const pipeFrom = (pipeIdx !== -1 && (currentLine.from + pipeIdx) < contentEnd)
+			? currentLine.from + pipeIdx
+			: -1;
+		const hasAliasStructure = pipeFrom !== -1;
+
+		// 2. Løs opp målfilen (ignorerer rene seksjonslenker i samme fil som [[#Heading]])
+		const pathEnd = hasAliasStructure ? pipeFrom : contentEnd;
+		const rawFullPath = view.state.doc.sliceString(pathStart, pathEnd);
+		const cleanTarget = extractCleanLinkPath(rawFullPath);
+
+		if (cleanTarget.length === 0) {
+			state.processedRanges.add(nodeRangeKey);
 			return true;
 		}
 
-		// Cursor-tracking
+		const file: TFile | null = resolveLinkFile(this.app, cleanTarget, state.activeFileBasename, false);
+
+		if (file === null) {
+			state.processedRanges.add(nodeRangeKey);
+			return true;
+		}
+
+		// 3. dekorere de eksakte tokenene
 		const cursorHead = view.state.selection.main.head;
-		const isLinkOpenUnderCursor = cursorHead >= node.from -2 && cursorHead <= wikiEndPosition;
-		const scanFrom = isLinkOpenUnderCursor ? node.from - 2 : node.from;
+		const isLinkOpenUnderCursor = cursorHead >= pathStart - 2 && cursorHead <= wikiEndPosition;
+		const scanFrom = isLinkOpenUnderCursor ? pathStart - 2 : pathStart;
+
+		const aliasStart = hasAliasStructure ? pipeFrom + 1 : -1;
+		const aliasEnd = contentEnd;
+		const fullVisibleLabel = !isLinkOpenUnderCursor && hasAliasStructure
+			? this.getVisibleLabel(view, aliasStart, aliasEnd)
+			: rawFullPath;
 
 		syntaxTree(view.state).iterate({
 			from: scanFrom,
@@ -574,42 +565,66 @@ export class LivePreviewDecorator {
 			enter: (sibling: CodeMirrorNodeRef): boolean | void => {
 				const sName = sibling.name.toLowerCase();
 
-				const isBracketNode = sName.includes("formatting-link");
-				const isPipeNode = sName.includes("alias-pipe") || (!isBracketNode && sibling.to - sibling.from === 1 && view.state.doc.sliceString(sibling.from, sibling.to) === "|");
-				const isAliasNode = sName.includes("link-alias") && !sName.includes("pipe");
-				const isPathNode = (sName.includes("hmd-internal-link") || sName.includes("link-has-alias")) && !isPipeNode && !isAliasNode;
+				const isBracketNode = sName.includes("formatting-link") && (sibling.from < pathStart || sibling.to > contentEnd);
+				const isPipeNode = hasAliasStructure && sibling.from === pipeFrom && sibling.to === pipeFrom + 1;
+				const isAliasNode = !isBracketNode && !isPipeNode && hasAliasStructure && sibling.from >= aliasStart && sibling.to <= aliasEnd;
+				const isPathNode = !isBracketNode && !isPipeNode && !isAliasNode && sibling.from >= pathStart && sibling.to <= pathEnd;
 
 				if (isBracketNode || isPipeNode || isPathNode || isAliasNode) {
-					// 🌟 DETERMINISTISK GRENSEUTLEDNING (O(1) heltallssjekk):
-					// I åpen modus er '[[' (på scanFrom) første ledd, og ']]' (på wikiEndPosition) siste ledd.
-					const isFirst = !isLinkOpenUnderCursor ? true : (isBracketNode && sibling.from === scanFrom);
-					const isLast = !isLinkOpenUnderCursor ? true : (isBracketNode && sibling.to === wikiEndPosition);
-
 					if (isBracketNode || isPipeNode) {
+						const isFirst = isLinkOpenUnderCursor && isBracketNode && sibling.from === scanFrom;
+						const isLast = isLinkOpenUnderCursor && isBracketNode && sibling.to === wikiEndPosition;
+
 						const deco: Decoration = this.generateFlyweightDecoration(file, "", true, true, isFirst, isLast);
 						this.decorateRangeOnce(state, sibling.from, sibling.to, deco);
-					} 
+					}
 					else if (isPathNode) {
-						const specificTokenLabel: string = this.getVisibleLabel(view, sibling.from, sibling.to);
-						const shouldSkipAfter = isLinkOpenUnderCursor && hasAliasStructure;
-						
-						const pathDeco: Decoration = this.generateFlyweightDecoration(file, specificTokenLabel, false, shouldSkipAfter, isFirst, isLast);
+						const isAtPathStart = sibling.from === pathStart;
+						const isAtPathEnd = sibling.to === pathEnd;
+
+						const isFirst = !isLinkOpenUnderCursor ? isAtPathStart : false;
+						const isLast = !isLinkOpenUnderCursor ? isAtPathEnd : false;
+
+						const shouldSkipBefore = !isAtPathStart;
+						const shouldSkipAfter = !isAtPathEnd || (isLinkOpenUnderCursor && hasAliasStructure);
+
+						const pathDeco: Decoration = this.generateFlyweightDecoration(
+							file,
+							fullVisibleLabel,
+							shouldSkipBefore,
+							shouldSkipAfter,
+							isFirst,
+							isLast
+						);
 						this.decorateRangeOnce(state, sibling.from, sibling.to, pathDeco);
-					} 
+					}
 					else if (isAliasNode) {
-						const specificTokenLabel: string = this.getVisibleLabel(view, sibling.from, sibling.to);
-						const shouldSkipBefore = isLinkOpenUnderCursor;
-						
-						const aliasDeco: Decoration = this.generateFlyweightDecoration(file, specificTokenLabel, shouldSkipBefore, false, isFirst, isLast);
+						const isAtAliasStart = sibling.from === aliasStart;
+						const isAtAliasEnd = sibling.to === aliasEnd;
+
+						const isFirst = !isLinkOpenUnderCursor ? isAtAliasStart : false;
+						const isLast = !isLinkOpenUnderCursor ? isAtAliasEnd : false;
+
+						const shouldSkipBefore = isLinkOpenUnderCursor || !isAtAliasStart;
+						const shouldSkipAfter = !isAtAliasEnd;
+
+						const aliasDeco: Decoration = this.generateFlyweightDecoration(
+							file,
+							fullVisibleLabel,
+							shouldSkipBefore,
+							shouldSkipAfter,
+							isFirst,
+							isLast
+						);
 						this.decorateRangeOnce(state, sibling.from, sibling.to, aliasDeco);
 					}
-					
-					const siblingKey = sibling.from + "-" + sibling.to;
-					state.processedRanges.add(siblingKey);
+
+					state.processedRanges.add(`${sibling.from}-${sibling.to}`);
 				}
 				return true;
 			}
 		});
+
 		state.skipUntilPosition = wikiEndPosition;
 		return true;
 	}

@@ -44,7 +44,6 @@ export function initViewObservers(plugin: ResuperchargedLinks): void {
 	registerViewType("file-explorer", pluginInstance, ".nav-file-title-content");
 	registerViewType("recent-files", pluginInstance, ".nav-file-title-content");
 	registerViewType("bookmarks", pluginInstance, ".tree-item-inner", false, true);
-	registerViewType("tab-header", pluginInstance, ".tab-header-inner-title");
 	
 	registerViewType("mybrain-view", pluginInstance, ".focusable-note-link", true);
 

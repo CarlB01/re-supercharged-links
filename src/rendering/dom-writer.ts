@@ -155,7 +155,7 @@ export function applyPoolToLinkElement(
 
 	clearExtraDOMAttributes(link, plugin);
 	link.setAttribute("data-scl-signature", presentation.signature);
-	link.classList.add("scl-processed");
+	link.addClass("scl-processed");
 
 	if (!presentation.hasMatch) return;
 
@@ -172,6 +172,6 @@ export function applyPoolToLinkElement(
 	const classesCount = presentation.classesCount;
 	for (let i = 0; i < classesCount; i++) {
 		const cls = presentation.classes[i];
-		if (cls) link.classList.add(cls);
+		if (cls) link.addClass(cls);
 	}
 }

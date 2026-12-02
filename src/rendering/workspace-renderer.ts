@@ -455,41 +455,61 @@ function updateLeafPropertiesPane(app: App, plugin: ResuperchargedLinks, file: T
 	return 0;
 }
 
-function updateLeafTabHeader(app: App, plugin: ResuperchargedLinks, file: TFile | null, leaf: WorkspaceLeaf): number {
+const ALLOWED_TAB_VIEW_TYPES = new Set(["markdown", "canvas", "pdf", "image"]);
+
+export function updateLeafTabHeader(
+	app: App, 
+	plugin: ResuperchargedLinks, 
+	file: TFile | null, 
+	leaf: WorkspaceLeaf
+): number {
+
 	const tabHeader = getTabHeaderElement(leaf);
 	if (tabHeader === null) return 0;
 
-	// 1. FINN DEN EKTE TARGET-NODEN (Der klasser og stiler faktisk brennes inn)
-	const titleNode: HTMLElement | null = tabHeader.classList.contains("workspace-tab-header-inner-title")
+	const tabHeaderClass = "workspace-tab-header-inner-title";
+	const titleNode: HTMLElement | null = tabHeader.hasClass(tabHeaderClass)
 		? tabHeader
-		: tabHeader.querySelector<HTMLElement>(".workspace-tab-header-inner-title") ?? null;
-
+		: tabHeader.querySelector<HTMLElement>(`.${tabHeaderClass}`) ?? null;
 	if (titleNode === null) return 0;
 
+	// 1. stop side panels & clear old styles
+	const viewType = leaf.view.getViewType();
+	if (!ALLOWED_TAB_VIEW_TYPES.has(viewType)) {
+		if (titleNode.hasClass("scl-processed")) {
+			clearExtraDOMAttributes(titleNode, plugin);
+		}
+		return 0;
+	}
+	
+	// 2. Find file (use leaf.view.file if not sent in)
 	let resolvedFile: TFile | null = file;
-
-	if (resolvedFile === null) {
-		const cachedFile = backgroundTabFileCache.get(tabHeader) ?? null;
-		if (cachedFile !== null) {
-			resolvedFile = cachedFile;
-		} else {
-			const rawTitleText: string = (titleNode.textContent ?? "").trim();
-			if (rawTitleText.length > 0) {
-				resolvedFile = app.metadataCache.getFirstLinkpathDest(rawTitleText, "") ?? null;
-				if (resolvedFile !== null) {
-					backgroundTabFileCache.set(tabHeader, resolvedFile);
-				}
-			}
+	if (resolvedFile === null && "file" in leaf.view) {
+		const potentialFile = (leaf.view as { file?: unknown }).file;
+		if (potentialFile instanceof TFile) {
+			resolvedFile = potentialFile;
 		}
 	}
 
 	if (resolvedFile !== null) {
-		clearExtraDOMAttributes(titleNode, plugin);
 		updateDivExtraAttributes(app, plugin, titleNode, "", resolvedFile.path);
 		return 1;
 	}
-
 	return 0;
+}
+
+/**
+ * Oppdaterer KUN fanetitler som tilhører en spesifikk fil (0% overhead på resten av UI-et).
+ */
+export function updateTabHeadersForFile(app: App, plugin: ResuperchargedLinks, targetFile: TFile): void {
+	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
+		if (!ALLOWED_TAB_VIEW_TYPES.has(leaf.view.getViewType())) return;
+
+		const viewFile = "file" in leaf.view ? (leaf.view as { file?: unknown }).file : null;
+		if (viewFile instanceof TFile && viewFile.path === targetFile.path) {
+			updateLeafTabHeader(app, plugin, targetFile, leaf);
+		}
+	});
 }
 
 /**
@@ -644,7 +664,12 @@ export function updateVisibleLinks(
 		}
 			
 		// Scrape and style background elements deterministically
-		totalNodesStyled += updateLeafTabHeader(app, plugin, trueViewFile, leaf);
+		if (
+			normalizedScope === null ||
+			(trueViewFile !== null && isPathInScope(trueViewFile.path, normalizedScope))
+		) {
+			totalNodesStyled += updateLeafTabHeader(app, plugin, trueViewFile, leaf);
+		}
 
 		// Sweep file-explorer leaves so folder notes and file items update immediately
 		if (leaf.view.getViewType() === "file-explorer") {

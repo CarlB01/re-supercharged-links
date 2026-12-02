@@ -1,8 +1,8 @@
 // src/core/event-registry.ts
 
-import { App, debounce, TFile, TAbstractFile, MarkdownPostProcessorContext, WorkspaceWindow } from "obsidian";
+import { App, debounce, TFile, TAbstractFile, MarkdownPostProcessorContext, WorkspaceWindow, WorkspaceLeaf, MarkdownView, FileView } from "obsidian";
 import { initModalObservers, initViewObservers } from "../observers/observer-engine";
-import { forceLivePreviewRefresh, updateElLinks, updateVisibleLinks } from "../rendering/workspace-renderer";
+import { forceLivePreviewRefresh, updateElLinks, updateLeafTabHeader, updateVisibleLinks } from "../rendering/workspace-renderer";
 import ResuperchargedLinks from "./main";
 
 /**
@@ -46,9 +46,25 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 		}
 	}));
 
+	// Oppdater fanetittel umiddelbart når en fil åpnes i en eksisterende fane
+	plugin.registerEvent(app.workspace.on("file-open", (file: TFile | null): void => {
+		if (!app.workspace.layoutReady || file === null) return;
+		app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
+			if (leaf.view instanceof FileView && leaf.view.file?.path === file.path) {
+				updateLeafTabHeader(app, plugin, file, leaf);
+			}
+		});
+	}));
+
 	plugin.registerEvent(app.workspace.on("layout-change", (): void => {
 		initViewObservers(plugin);
 		updateLinksDebounced(null);
+	}));
+
+	// Oppdater fanetittel umiddelbart når brukeren bytter fane
+	plugin.registerEvent(app.workspace.on("active-leaf-change", (leaf: WorkspaceLeaf | null): void => {
+		if (!app.workspace.layoutReady || leaf === null) return;
+		updateLeafTabHeader(app, plugin, null, leaf);
 	}));
 
 	plugin.registerEvent(app.vault.on("rename", (file: TAbstractFile, oldPath: string): void => {
@@ -71,7 +87,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 
 	// Core Metadata Changed Hook
 	plugin.registerEvent(app.metadataCache.on("changed", (file: TFile): void => {
-		if (plugin.cacheManager.wasPathTouchedRecently(file.path)) return;
+		plugin.cacheManager.invalidatePath(file.path);
 		plugin.cacheManager.enqueuePath(file.path);
 		plugin.cacheManager.triggerScheduleRefresh();
 	}));

@@ -103,7 +103,8 @@
 .internal-link[style*="--scl-color"],
 .suggestion-item [style*="--scl-color"],
 .search-result-file-matches [style*="--scl-color"],
-.workspace-tab-header-inner-title[style*="--scl-color"] {
+.workspace-tab-header-inner-title[style*="--scl-color"],
+body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-header.is-active .workspace-tab-header-inner-title[style*="--scl-color"] {
   color: var(--scl-color);
 }
 

@@ -122,7 +122,7 @@ export default class ResuperchargedLinks extends Plugin {
 					// 2. Registrer view-observer for denne fanetypen (file-explorer styres av initViewObservers)
 					const viewType = leaf.view?.getViewType() ?? "";
 					if (viewType.length > 0 && viewType !== "file-explorer") {
-						registerViewType(viewType, this, ".tree-item-inner, .nav-file-title-content, .tab-header-inner-title", true);
+						registerViewType(viewType, this, ".tree-item-inner, .nav-file-title-content", true);
 					}
 				}
 			});
