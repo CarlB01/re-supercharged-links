@@ -30,9 +30,11 @@
   border-color: var(--scl-color, currentColor);
 }
 
-/* Live Preview (CodeMirror): Blank ramme som standard */
+/* Live Preview (CodeMirror): inline + box-decoration-break lar \2060 lime over span-grenser */
 .cm-line [class*='scl-'] {
-  display: inline-block;
+  display: inline;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   vertical-align: baseline;
   line-height: 1.15;
   color: var(--scl-color, inherit);
@@ -98,10 +100,13 @@
   text-decoration: line-through; 
 }
 
-/* Color on links */ 
+/* Color on links, tabs, and popup suggestions */ 
 .scl-processed[style*="--scl-color"],
 .internal-link[style*="--scl-color"],
-.suggestion-item [style*="--scl-color"],
+:is(.suggestion-container, .prompt) .suggestion-item [style*="--scl-color"],
+:is(.suggestion-container, .prompt) .suggestion-item.is-selected [style*="--scl-color"],
+:is(.suggestion-container, .prompt) .suggestion-item [style*="--scl-color"] .suggestion-highlight,
+:is(.suggestion-container, .prompt) .suggestion-item.is-selected [style*="--scl-color"] .suggestion-highlight,
 .search-result-file-matches [style*="--scl-color"],
 .workspace-tab-header-inner-title[style*="--scl-color"],
 body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-header.is-active .workspace-tab-header-inner-title[style*="--scl-color"] {
@@ -116,11 +121,9 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   background-color: var(--scl-bg);
 }
 
-/* Icon safe inline-flex */
-.scl-with-before,
-.scl-with-after,
-.cm-line .scl-with-before,
-.cm-line .scl-with-after {
+/* Icon safe inline-flex (kun utenfor CM6-editoren, slik at lange lenker i CM6 kan bryte naturlig) */
+.scl-with-before:not(.cm-line .scl-with-before),
+.scl-with-after:not(.cm-line .scl-with-after) {
   display: inline-flex;
   align-items: baseline;
   vertical-align: baseline;
@@ -135,11 +138,26 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
   line-height: 1;
 }
 
+/* I CM6 må ikoner være inline for at \2060 skal lime dem til klammer og tekst over span-grenser */
+.cm-line .scl-with-after::after,
+.cm-line .scl-with-before::before {
+  display: inline;
+}
+
 .scl-with-before::before {
   content: var(--scl-icon-before, "") var(--scl-no-break, ""); 
 }
 .scl-with-after::after { 
   content: var(--scl-no-break, "") var(--scl-icon-after);
+}
+
+/* Lim fast åpnings- og lukkeklammer ([[ og ]]) til første/siste ord i CM6 når lenken er åpen */
+.cm-line .cm-formatting-link .scl-first::after {
+  content: var(--scl-no-break, "\2060");
+}
+
+.cm-line .cm-formatting-link .scl-last::before {
+  content: var(--scl-no-break, "\2060");
 }
 
 /* =========================================================================

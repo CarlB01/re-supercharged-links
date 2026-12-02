@@ -1,7 +1,7 @@
 // src/core/event-registry.ts
 
 import { App, debounce, TFile, TAbstractFile, MarkdownPostProcessorContext, WorkspaceWindow, WorkspaceLeaf, MarkdownView, FileView } from "obsidian";
-import { initModalObservers, initViewObservers } from "../observers/observer-engine";
+import { ensureModalObserverForDocument, initModalObservers, initViewObservers } from "../observers/observer-engine";
 import { forceLivePreviewRefresh, updateElLinks, updateLeafTabHeader, updateVisibleLinks } from "../rendering/workspace-renderer";
 import ResuperchargedLinks from "./main";
 
@@ -35,14 +35,8 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 
 	plugin.registerEvent(app.workspace.on("window-open", (win: WorkspaceWindow, windowObj: Window) => {
 		const targetDoc: Document | null = win.doc ?? windowObj.document ?? null;
-		if (targetDoc === null) return;
-
-		if (targetDoc.body !== null) {
+		if (targetDoc !== null) {
 			initModalObservers(plugin, targetDoc);
-		} else {
-			targetDoc.addEventListener("DOMContentLoaded", () => {
-				initModalObservers(plugin, targetDoc);
-			}, { once: true });
 		}
 	}));
 
@@ -61,11 +55,16 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 		updateLinksDebounced(null);
 	}));
 
-	// Oppdater fanetittel umiddelbart når brukeren bytter fane
 	plugin.registerEvent(app.workspace.on("active-leaf-change", (leaf: WorkspaceLeaf | null): void => {
 		if (!app.workspace.layoutReady || leaf === null) return;
 		updateLeafTabHeader(app, plugin, null, leaf);
+
+		const leafDoc = leaf.view?.containerEl?.ownerDocument;
+		if (leafDoc !== undefined && leafDoc !== null && leafDoc !== document) {
+			ensureModalObserverForDocument(plugin, leafDoc);
+		}
 	}));
+
 
 	plugin.registerEvent(app.vault.on("rename", (file: TAbstractFile, oldPath: string): void => {
 		plugin.cacheManager.processPathMutation(oldPath);

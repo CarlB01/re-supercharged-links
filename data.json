@@ -179,6 +179,23 @@
       "iconAfter": "✝️",
       "_flyweightIdLight": 31,
       "_flyweightIdDark": 32
+    },
+    {
+      "type": "tag",
+      "value": "psykisk",
+      "lightColor": "#fba209",
+      "darkColor": "#f5b505",
+      "_flyweightIdLight": 33,
+      "_flyweightIdDark": 34
+    },
+    {
+      "type": "path",
+      "value": "pdf",
+      "iconBefore": "📈",
+      "lightColor": "#aba503",
+      "darkColor": "#f29a8c",
+      "_flyweightIdLight": 35,
+      "_flyweightIdDark": 36
     }
   ],
   "scl_value_10": "haha",

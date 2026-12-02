@@ -23,7 +23,7 @@ function scheduleContainerUpdate(container: HTMLElement, fn: () => void): void {
 		win.cancelAnimationFrame(prev);
 	}
 
-	const id: number = window.requestAnimationFrame((): void => {
+	const id: number = win.requestAnimationFrame((): void => {
 		scheduledContainerUpdates.delete(container);
 		fn();
 	});
@@ -104,7 +104,8 @@ export function registerViewType(
  * Handles popup switchers, suggestion layers, and native property panel layout injections.
  */
 export function initModalObservers(plugin: ResuperchargedLinks, doc: Document): void {
-	if (doc.body === null) return;
+	const rootTarget: HTMLElement | null = doc.documentElement ?? doc.body;
+	if (rootTarget === null) return;
 
 	const existing: MutationObserver | null = modalObserverRegistry.get(doc) ?? null;
 	if (existing !== null) {
@@ -148,16 +149,20 @@ export function initModalObservers(plugin: ResuperchargedLinks, doc: Document): 
 		if (shouldTriggerSweep) {
 			const propertySelector = "div.multi-select-pill-content.internal-link, div.multi-select-pill-content[data-href], div.metadata-link-inner, .suggestion-title, .suggestion-note";
 			
-			// Execute a frame-bound update over the active document layer
-			const activeDoc = doc.body;
-			updateContainer(activeDoc, plugin, propertySelector);
+			const activeRoot = doc.body ?? rootTarget;
+			updateContainer(activeRoot, plugin, propertySelector);
 		}
-
 	});
 
-	observer.observe(doc.body, config);
+	observer.observe(rootTarget, config);
 	modalObserverRegistry.set(doc, observer);
 	plugin.modalObservers.push(observer);
+}
+
+export function ensureModalObserverForDocument(plugin: ResuperchargedLinks, doc: Document): void {
+	if (!modalObserverRegistry.has(doc)) {
+		initModalObservers(plugin, doc);
+	}
 }
 
 function watchContainer(

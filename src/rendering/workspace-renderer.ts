@@ -204,7 +204,7 @@ export function updateContainer(
 		container.classList.contains("modal-container") ||
 		container.closest(".suggestion-container, .modal-container") !== null;
 
-	const isDark: boolean = document.body.classList.contains("theme-dark");
+	const isDark: boolean = (container.ownerDocument?.body ?? document.body).classList.contains("theme-dark");
 	const globalCache = plugin.attrCycleCache;
 
 	for (let i = 0; i < nodesCount; i++) {
