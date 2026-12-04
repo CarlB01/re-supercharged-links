@@ -103,10 +103,6 @@ export class DOMMutationBatcher {
 	}
 }
 
-// Stores resolved file references for background tabs 
-// to prevent heavy, repetitive metadata cache lookups during high-frequency frame sweeps.
-const backgroundTabFileCache: WeakMap<HTMLElement, TFile> = new WeakMap<HTMLElement, TFile>();
-
 const domBatcher = new DOMMutationBatcher();
 
 /**

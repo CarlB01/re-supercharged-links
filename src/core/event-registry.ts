@@ -1,6 +1,6 @@
 // src/core/event-registry.ts
 
-import { App, debounce, TFile, TAbstractFile, MarkdownPostProcessorContext, WorkspaceWindow, WorkspaceLeaf, MarkdownView, FileView } from "obsidian";
+import { App, debounce, TFile, TAbstractFile, MarkdownPostProcessorContext, WorkspaceWindow, WorkspaceLeaf, FileView } from "obsidian";
 import { ensureModalObserverForDocument, initModalObservers, initViewObservers } from "../observers/observer-engine";
 import { forceLivePreviewRefresh, updateElLinks, updateLeafTabHeader, updateVisibleLinks } from "../rendering/workspace-renderer";
 import ResuperchargedLinks from "./main";

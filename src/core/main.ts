@@ -4,7 +4,7 @@ import { WorkspaceLeaf, Plugin, Notice, App } from 'obsidian';
 import { Prec } from "@codemirror/state";
 
 import { loadAndSanitizeSettings, saveStrippedSettings } from "../settings/settings-manager";
-import { disconnectAllObservers, initModalObservers, initViewObservers, registerViewType, removeStylingFromViews } from '../observers/observer-engine';
+import { disconnectAllObservers, initModalObservers, initViewObservers, removeStylingFromViews } from '../observers/observer-engine';
 import { PluginPerformanceTracker } from './telemetry';
 import { forceLivePreviewRefresh, purgeAndResetAllTabHeaders, updateVisibleLinks } from '../rendering/workspace-renderer';
 import SCLSettingTab from '../settings/setting-tab';
@@ -112,17 +112,11 @@ export default class ResuperchargedLinks extends Plugin {
 			this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
 				const container: HTMLElement | null = leaf.view?.containerEl ?? null;
 				if (container !== null && container.isConnected) {
-					// 1. Registrer modal-observer én gang per unikt vindu (pop-out støtte)
+					// Registrer modal-observer én gang per unikt vindu (pop-out støtte)
 					const ownerDoc: Document | null = container.ownerDocument ?? null;
 					if (ownerDoc !== null && !seenDocs.has(ownerDoc)) {
 						seenDocs.add(ownerDoc);
 						initModalObservers(this, ownerDoc);
-					}
-
-					// 2. Registrer view-observer for denne fanetypen (file-explorer styres av initViewObservers)
-					const viewType = leaf.view?.getViewType() ?? "";
-					if (viewType.length > 0 && viewType !== "file-explorer") {
-						registerViewType(viewType, this, ".tree-item-inner, .nav-file-title-content", true);
 					}
 				}
 			});

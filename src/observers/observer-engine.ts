@@ -16,6 +16,43 @@ const scheduledContainerUpdates: WeakMap<HTMLElement, number> = new WeakMap<HTML
 const observerRegistry: WeakMap<HTMLElement, Map<string, MutationObserver>> = new WeakMap<HTMLElement, Map<string, MutationObserver>>();
 const modalObserverRegistry: WeakMap<Document, MutationObserver> = new WeakMap<Document, MutationObserver>();
 
+const EXCLUDED_FALLBACK_VIEW_TYPES = new Set([
+	"markdown",
+	"canvas",
+	"pdf",
+	"image",
+	"empty",
+	"graph",
+	"localgraph",
+	"file-explorer",
+	"backlink",
+	"outgoing-link",
+	"search",
+	"starred",
+	"recent-files",
+	"bookmarks",
+	"bases"
+]);
+
+/**
+ * Automatisk fallback for tredjeparts sidepanel-plugins (f.eks. Checklist, Tasks, Calendar)
+ * som bruker standard <a class="internal-link" data-href="..."> uten å gå gjennom MarkdownPostProcessor.
+ */
+export function registerFallbackViewObservers(plugin: ResuperchargedLinks): void {
+	const selector = "a.internal-link[data-href], span.internal-link[data-href]";
+
+	plugin.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
+		const viewType = leaf.view?.getViewType() ?? "";
+		if (viewType.length === 0 || EXCLUDED_FALLBACK_VIEW_TYPES.has(viewType)) return;
+
+		registerViewType(viewType, plugin, selector, true);
+
+		if (leaf.view?.containerEl) {
+			updateContainer(leaf.view.containerEl, plugin, selector);
+		}
+	});
+}
+
 function scheduleContainerUpdate(container: HTMLElement, fn: () => void): void {
 	const win: Window = container.ownerDocument.defaultView ?? window;
 	const prev: number | null = scheduledContainerUpdates.get(container) ?? null;
@@ -67,6 +104,7 @@ export function initViewObservers(plugin: ResuperchargedLinks): void {
 			registerViewType("notebook-navigator", pluginInstance, "div.nn-file-name");
 		}
 	}
+	registerFallbackViewObservers(pluginInstance);
 }
 
 export function registerViewType(
