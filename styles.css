@@ -106,6 +106,7 @@
 /* Color on links, tabs, and popup suggestions */ 
 .scl-processed[style*="--scl-color"],
 .internal-link[style*="--scl-color"],
+a.internal-link[data-href][style*="--scl-color"],
 :is(.suggestion-container, .prompt) .suggestion-item [style*="--scl-color"],
 :is(.suggestion-container, .prompt) .suggestion-item.is-selected [style*="--scl-color"],
 :is(.suggestion-container, .prompt) .suggestion-item [style*="--scl-color"] .suggestion-highlight,

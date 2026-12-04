@@ -470,7 +470,8 @@ export function updateLeafTabHeader(
 	if (titleNode === null) return 0;
 
 	// 1. stop side panels & clear old styles
-	const viewType = leaf.view.getViewType();
+	const viewState = leaf.getViewState();
+	const viewType = viewState?.type ?? leaf.view.getViewType();
 	if (!ALLOWED_TAB_VIEW_TYPES.has(viewType)) {
 		if (titleNode.hasClass("scl-processed")) {
 			clearExtraDOMAttributes(titleNode, plugin);
@@ -478,7 +479,7 @@ export function updateLeafTabHeader(
 		return 0;
 	}
 	
-	// 2. Find file (use leaf.view.file if not sent in)
+	// 2. Find file (use leaf.view.file, or fall back to viewState / tab title for deferred background tabs on startup)
 	let resolvedFile: TFile | null = file;
 	if (resolvedFile === null && "file" in leaf.view) {
 		const potentialFile = (leaf.view as { file?: unknown }).file;
@@ -487,10 +488,21 @@ export function updateLeafTabHeader(
 		}
 	}
 
+	if (resolvedFile === null) {
+		const stateFile = leaf.getViewState()?.state?.file;
+		if (typeof stateFile === "string" && stateFile.length > 0) {
+			const abstractFile = app.vault.getAbstractFileByPath(stateFile);
+			if (abstractFile instanceof TFile) {
+				resolvedFile = abstractFile;
+			}
+		}
+	}
+
 	if (resolvedFile !== null) {
 		updateDivExtraAttributes(app, plugin, titleNode, "", resolvedFile.path);
 		return 1;
 	}
+
 	return 0;
 }
 
