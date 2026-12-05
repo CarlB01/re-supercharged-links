@@ -92,16 +92,21 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 	}));
 
 	// handle light/dark mode changes
+	const handleThemeChangeDebounced = debounce((): void => {
+		if (!app.workspace.layoutReady) return;
+		plugin.flyweightEngine.compileActiveAttributes();
+		plugin.cacheManager.clearAttrCycleCache();
+		app.workspace.trigger("resupercharged-links:rules-changed");
+		updateVisibleLinks(app, plugin);
+		forceLivePreviewRefresh(app);
+		if (plugin.settingTab?.containerEl?.isShown()) {
+			plugin.settingTab.compilePaneStyles();
+		}
+	}, 60, true);
+
+		// handle light/dark mode changes
 	plugin.registerEvent(app.workspace.on("css-change", (): void => {
-		window.requestAnimationFrame((): void => {
-			plugin.flyweightEngine.compileActiveAttributes();
-			app.workspace.trigger("resupercharged-links:rules-changed");
-			updateLinksDebounced(null);
-			forceLivePreviewRefresh(app);
-			if (plugin.settingTab?.containerEl?.isShown()) {
-				plugin.settingTab.compilePaneStyles();
-			}
-		});
+		handleThemeChangeDebounced();
 	}));
 
 	plugin.registerDomEvent(document, "visibilitychange", (): void => {

@@ -7,6 +7,7 @@ import { AttrCache, fetchTargetAttributesCached } from "../metadata/metadata-ext
 import { getAsMarkdownView, getMetadataPaneElement, getTabHeaderElement } from "../metadata/obsidian-framework-bridge";
 import ResuperchargedLinks from "../core/main";
 import { EditorView } from "@codemirror/view";
+import { refreshAllRegisteredViews } from "../observers/observer-engine";
 
 type RefreshScope = {
 	paths: Set<string>;
@@ -679,16 +680,6 @@ export function updateVisibleLinks(
 			totalNodesStyled += updateLeafTabHeader(app, plugin, trueViewFile, leaf);
 		}
 
-		// Sweep file-explorer leaves so folder notes and file items update immediately
-		if (leaf.view.getViewType() === "file-explorer") {
-			totalNodesStyled += updateContainer(
-				leaf.view.containerEl,
-				plugin,
-				".nav-file-title-content, .nav-folder-title-content"
-			);
-			return;
-		}
-
 		// Narrow down to markdown views only for the internal body content and properties panel sweeps
 		const mdView: MarkdownView | null = getAsMarkdownView(leaf);
 		if (mdView === null) return;
@@ -711,6 +702,10 @@ export function updateVisibleLinks(
 			totalNodesStyled += updateLeafInternalLinks(app, plugin, activeFileFallback, markdownLeaf.view.containerEl);
 		}
 	});
+
+	// Oppdater alle registrerte sidepaneler (File Explorer, Backlinks, Search, Checklist osv.)
+	// Nodes med uendret data-scl-signature hoppes over i O(1) uten DOM-skriving.
+	totalNodesStyled += refreshAllRegisteredViews(plugin);
 
 	return totalNodesStyled;
 }

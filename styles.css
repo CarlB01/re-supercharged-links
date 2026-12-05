@@ -107,6 +107,7 @@
 .scl-processed[style*="--scl-color"],
 .internal-link[style*="--scl-color"],
 a.internal-link[data-href][style*="--scl-color"],
+.workspace-leaf-content[data-type] a.internal-link[data-href][style*="--scl-color"],
 :is(.suggestion-container, .prompt) .suggestion-item [style*="--scl-color"],
 :is(.suggestion-container, .prompt) .suggestion-item.is-selected [style*="--scl-color"],
 :is(.suggestion-container, .prompt) .suggestion-item [style*="--scl-color"] .suggestion-highlight,

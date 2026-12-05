@@ -53,6 +53,39 @@ export function registerFallbackViewObservers(plugin: ResuperchargedLinks): void
 	});
 }
 
+/**
+ * Oppdaterer alle registrerte sidepaneler (Backlinks, Search, Checklist osv.)
+ * når brukeren endrer stilregler i Settings eller bytter mellom lys og mørk modus.
+ */
+export function refreshAllRegisteredViews(plugin: ResuperchargedLinks): number {
+	let count = 0;
+	const activeObservers = plugin.observers || [];
+	const seenContainers = new Set<string>();
+
+	for (let i = 0; i < activeObservers.length; i++) {
+		const entry = activeObservers[i];
+		if (!entry) continue;
+
+		const viewType = entry[1];
+		const selector = entry[2];
+		if (!viewType || !selector) continue;
+
+		const dedupeKey = `${viewType}|${selector}`;
+		if (seenContainers.has(dedupeKey)) continue;
+		seenContainers.add(dedupeKey);
+
+		const leaves = plugin.app.workspace.getLeavesOfType(viewType) ?? [];
+		for (let j = 0; j < leaves.length; j++) {
+			const container = leaves[j]?.view?.containerEl ?? null;
+			if (container !== null && container.isConnected) {
+				count += updateContainer(container, plugin, selector);
+			}
+		}
+	}
+
+	return count;
+}
+
 function scheduleContainerUpdate(container: HTMLElement, fn: () => void): void {
 	const win: Window = container.ownerDocument.defaultView ?? window;
 	const prev: number | null = scheduledContainerUpdates.get(container) ?? null;
@@ -71,40 +104,33 @@ function scheduleContainerUpdate(container: HTMLElement, fn: () => void): void {
  * Activates lightweight idempotent DOM observation controllers across workspace chunks.
  */
 export function initViewObservers(plugin: ResuperchargedLinks): void {
-	const pluginInstance: ResuperchargedLinks | null = plugin ?? null;
-	if (pluginInstance === null) return;
-
-	registerViewType("backlink", pluginInstance, ".tree-item-inner", true);
-	registerViewType("outgoing-link", pluginInstance, ".tree-item-inner", true);
-	registerViewType("search", pluginInstance, ".tree-item-inner");
-	registerViewType("starred", pluginInstance, ".nav-file-title-content");
-	registerViewType("file-explorer", pluginInstance, ".nav-file-title-content");
-	registerViewType("recent-files", pluginInstance, ".nav-file-title-content");
-	registerViewType("bookmarks", pluginInstance, ".tree-item-inner", false, true);
+	registerViewType("backlink", plugin, ".tree-item-inner", true);
+	registerViewType("outgoing-link", plugin, ".tree-item-inner", true);
+	registerViewType("search", plugin, ".tree-item-inner");
+	registerViewType("starred", plugin, ".nav-file-title-content");
+	registerViewType("file-explorer", plugin, ".nav-file-title-content, .nav-folder-title-content");
+	registerViewType("recent-files", plugin, ".nav-file-title-content");
+	registerViewType("bookmarks", plugin, ".tree-item-inner", false, true);
+	registerViewType("bases", plugin, "span.internal-link, .internal-link[data-href], [data-href].internal-link", true);
+	registerViewType("markdown", plugin, ".base-view span.internal-link, .bases-view span.internal-link, .base-view .internal-link[data-href], .bases-view .internal-link[data-href]");
+		
+	const internalApp = plugin.app as App & ObsidianAppInternalRegistry;
+	const plugins = internalApp.plugins?.plugins;
 	
-	registerViewType("mybrain-view", pluginInstance, ".focusable-note-link", true);
-
-	registerViewType("bases", pluginInstance, "span.internal-link, .internal-link[data-href], [data-href].internal-link", true);
-	registerViewType("markdown", pluginInstance, ".base-view span.internal-link, .bases-view span.internal-link, .base-view .internal-link[data-href], .bases-view .internal-link[data-href]");
-	
-	const internalApp = pluginInstance.app as App & ObsidianAppInternalRegistry;
-	const pluginRegistry: Record<string, unknown> | null = internalApp.plugins?.plugins ?? null;
-	
-	if (pluginRegistry !== null) {
-		if (pluginRegistry["breadcrumbs"]) {
-			registerViewType("bc-matrix-view", pluginInstance, "span.internal-link");
-			registerViewType("BC-ducks", pluginInstance, ".internal-link");
-			registerViewType("bc-tree-view", pluginInstance, "span.internal-link");
-		}
-		if (pluginRegistry["folder-notes"]) {
-			registerViewType("file-explorer", pluginInstance, ".has-folder-note .tree-item-inner");
-		}
-		if (pluginRegistry["notebook-navigator"]) {
-			registerViewType("notebook-navigator", pluginInstance, "span.nn-shortcut-label");
-			registerViewType("notebook-navigator", pluginInstance, "div.nn-file-name");
-		}
+	if (plugins["breadcrumbs"]) {
+		registerViewType("bc-matrix-view", plugin, "span.internal-link");
+		registerViewType("BC-ducks", plugin, ".internal-link");
+		registerViewType("bc-tree-view", plugin, "span.internal-link");
 	}
-	registerFallbackViewObservers(pluginInstance);
+	if (plugins["folder-notes"]) {
+		registerViewType("file-explorer", plugin, ".has-folder-note .tree-item-inner");
+	}
+	if (plugins["notebook-navigator"]) {
+		registerViewType("notebook-navigator", plugin, "span.nn-shortcut-label");
+		registerViewType("notebook-navigator", plugin, "div.nn-file-name");
+	}
+	// 3. Automatisk fallback for alle andre tredjeparts sidepaneler med standard lenker (Checklist osv.)
+	registerFallbackViewObservers(plugin);
 }
 
 export function registerViewType(
@@ -127,6 +153,16 @@ export function registerViewType(
 
 		const reg: Map<string, MutationObserver> | null = observerRegistry.get(container) ?? null;
 		if (reg !== null && reg.has(observerKey)) {
+			// Sørg for at plugin.observers likevel kjenner til denne visningen etter hot-reload
+			const alreadyTracked = plugin.observers.some(
+				(entry) => entry[1] === viewTypeName && entry[2] === selector
+			);
+			if (!alreadyTracked) {
+				const existingObs = reg.get(observerKey);
+				if (existingObs) {
+					plugin.observers.push([existingObs, viewTypeName, selector]);
+				}
+			}
 			continue;
 		}
 
