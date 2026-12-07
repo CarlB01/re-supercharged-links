@@ -127,12 +127,18 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 }
 
 /* Kun enkeltlinje-UI (faner, filutforsker, søk, popups) trenger inline-flex + nowrap for ikoner */
-:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .suggestion-item, .search-result-file-matches).scl-with-before,
-:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .suggestion-item, .search-result-file-matches).scl-with-after,
-:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .suggestion-item, .search-result-file-matches) :is(.scl-with-before, .scl-with-after) {
+:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .search-result-file-matches).scl-with-before,
+:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .search-result-file-matches).scl-with-after,
+:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .search-result-file-matches) :is(.scl-with-before, .scl-with-after) {
   display: inline-flex;
   align-items: baseline;
   vertical-align: baseline;
+  white-space: nowrap;
+}
+
+/* I popups (.suggestion-item) må display være inline-block slik at Flexbox ikke spiser mellomrom rundt .suggestion-highlight */
+.suggestion-item :is(.scl-with-before, .scl-with-after) {
+  display: inline-block;
   white-space: nowrap;
 }
 
