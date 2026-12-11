@@ -1,13 +1,15 @@
 // src/rendering/workspace-renderer.ts
 
 import { App, getLinkpath, MarkdownPostProcessorContext, MarkdownView, TFile, WorkspaceLeaf } from "obsidian";
-import { applyStylesAndAttributesToLink, clearExtraDOMAttributes, tagChipStyles } from "./dom-writer";
+import { applyPoolToLinkElement, applyStylesAndAttributesToLink, clearExtraDOMAttributes, tagChipStyles } from "./dom-writer";
 import { extractCleanLinkPath, extractWikiLinkFromLine, forceStyleUpdateEffect, normalizeCachePath, normalizePathForQueue } from "../utils/shared-utils";
 import { AttrCache, fetchTargetAttributesCached } from "../metadata/metadata-extractor";
 import { getAsMarkdownView, getMetadataPaneElement, getTabHeaderElement } from "../metadata/obsidian-framework-bridge";
 import ResuperchargedLinks from "../core/main";
 import { EditorView } from "@codemirror/view";
 import { refreshAllRegisteredViews } from "../observers/observer-engine";
+import { FlyweightResponse } from "../core/flyweight-engine";
+import { populatePresentationPool } from "../engine/flyweight-style-pool";
 
 type RefreshScope = {
 	paths: Set<string>;
@@ -19,39 +21,35 @@ interface ObsidianInternalMarkdownEditor {
 }
 
 export class DOMMutationBatcher {
-	// Ringbuffer-størrelsen MÅ være en potens av 2 (f.eks. 65536) 
-	// for å tillate lynrask bitwise modulo-maskering (&) med BIT_MASK (BUFFER_SIZE - 1)
-	private readonly BIT_MASK = 65535; // BUFFER_SIZE - 1
+	private readonly BIT_MASK = 65535;
 
 	private readonly elements: (HTMLElement | null)[] = new Array<HTMLElement | null>(65536).fill(null);
-	private readonly propsStorage: (Record<string, string> | null)[] = new Array<Record<string, string> | null>(65536).fill(null);
+	private readonly payloads: (FlyweightResponse | TFile | null)[] = new Array<FlyweightResponse | TFile | null>(65536).fill(null);
 	
-	private head = 0; // Read pointer
-	private tail = 0; // Write pointer
+	private head = 0;
+	private tail = 0;
 	private isProcessing = false;
 	private activePlugin: ResuperchargedLinks | null = null;
 	
 	private readonly FRAME_BUDGET_MS = 1.5; 
 
 	/**
-	 * Sirkulær enqueue som aldri kan løpe ut av indeks eller krasje på stakken.
+	 * Tar imot enten en ferdig utregnet FlyweightResponse eller en rå TFile for lat evaluering innenfor 1.5ms-budsjettet.
 	 */
-	public enqueue(element: HTMLElement, props: Record<string, string>, plugin: ResuperchargedLinks): void {
+	public enqueue(element: HTMLElement, payload: FlyweightResponse | TFile, plugin: ResuperchargedLinks): void {
 		if (this.activePlugin === null) {
 			this.activePlugin = plugin;
 		}
 
-		// Beregn neste posisjon for tail ved hjelp av sirkulær maskering (0 allokering)
 		const nextTail = (this.tail + 1) & this.BIT_MASK;
 
-		// Hvis ringen er 100% full, må vi tømme synkront for å unngå overskriving
 		if (nextTail === this.head) {
-			applyStylesAndAttributesToLink(element, props, plugin);
+			this.applyPayload(element, payload, plugin);
 			return;
 		}
 
 		this.elements[this.tail] = element;
-		this.propsStorage[this.tail] = props;
+		this.payloads[this.tail] = payload;
 		this.tail = nextTail;
 		
 		if (!this.isProcessing) {
@@ -60,9 +58,22 @@ export class DOMMutationBatcher {
 		}
 	}
 
-	/**
-	 * Tømmer ring-bufferen bit for bit innenfor den strenge tidsrammen på 1.5ms.
-	 */
+	private applyPayload(element: HTMLElement, payload: FlyweightResponse | TFile, plugin: ResuperchargedLinks): void {
+		if (payload instanceof TFile) {
+			const visibleText: string = (element.textContent || "").trim();
+			const resolution = plugin.flyweightEngine.getResolution(payload, visibleText);
+			if (element.getAttribute("data-scl-signature") === resolution.signature && element.classList.contains("scl-processed")) {
+				return;
+			}
+			const presentation = populatePresentationPool(resolution);
+			applyPoolToLinkElement(element, presentation, plugin);
+			return;
+		}
+
+		const presentation = populatePresentationPool(payload);
+		applyPoolToLinkElement(element, presentation, plugin);
+	}
+
 	private processBatch(): void {
 		if (this.head === this.tail || this.activePlugin === null) {
 			this.isProcessing = false;
@@ -72,30 +83,26 @@ export class DOMMutationBatcher {
 		const startTime = performance.now();
 		const plugin: ResuperchargedLinks = this.activePlugin;
 
-		// Kjør loopen helt til cachen er tom eller vi sprenger tidsbudsjettet
 		while (this.head !== this.tail) {
 			if ((performance.now() - startTime) >= this.FRAME_BUDGET_MS) {
 				break;
 			}
 
-			const element = this.elements[this.head];
-			const props = this.propsStorage[this.head];
+			const element = this.elements[this.head] ?? null;
+			const payload = this.payloads[this.head] ?? null;
 			
-			// Vask minneslotten umiddelbart for å frigjøre referansen for Garbage Collection (0% lekkasje!)
 			this.elements[this.head] = null;
-			this.propsStorage[this.head] = null;
+			this.payloads[this.head] = null;
 
-			if (element !== null && element !== undefined && props !== null && props !== undefined) {
+			if (element !== null && payload !== null) {
 				if (element.nodeType === 1 && element.isConnected) {
-					applyStylesAndAttributesToLink(element, props, plugin);
+					this.applyPayload(element, payload, plugin);
 				}
 			}
 
-			// Flytt head-pekeren ett hakk fremover i ringen
 			this.head = (this.head + 1) & this.BIT_MASK;
 		}
 
-		// Hvis det fortsatt er noder igjen i ringen, fortsetter vi i neste frame
 		if (this.head !== this.tail) {
 			window.requestAnimationFrame(() => this.processBatch());
 		} else {
@@ -114,27 +121,20 @@ const domBatcher = new DOMMutationBatcher();
 export function processPopupContextNode(
 	node: HTMLElement, 
 	plugin: ResuperchargedLinks, 
-	isDark: boolean, 
 	globalCache: AttrCache
 ): boolean {
-
 	let resolvedPath = "";
 	
-	// Traversal Layer 1: Query the surrounding container frame for explicit canonical data bindings
 	const parentItem: Element | null = node.closest(".suggestion-item, .another-quick-switcher__item, .omnisearch-result");
-	
-	// Defensive approach: Check nodeType to guarantee it safe for standard getAttribute extraction
 	if (parentItem !== null && parentItem.nodeType === 1) {
 		const htmlParent = parentItem as HTMLElement;
 		resolvedPath = htmlParent.getAttribute("data-path") ?? htmlParent.getAttribute("data-href") ?? "";
 	}
 	
-	// Traversal Layer 2: Fall back to native target node structural tracking tokens if parent context yields nothing
 	if (resolvedPath.length === 0) {
 		resolvedPath = node.getAttribute("data-path") ?? node.getAttribute("data-href") ?? "";
 	}
 	
-	// Traversal Layer 3: Extract the raw text stream from the layout segment as an ultimate fallback
 	if (resolvedPath.length === 0) {
 		resolvedPath = node.textContent ?? "";
 	}
@@ -146,35 +146,22 @@ export function processPopupContextNode(
 	const dest: TFile | null = plugin.app.metadataCache.getFirstLinkpathDest(getLinkpath(resolvedPath), "") ?? null;
 	if (dest === null) return false;
 
-	const rawProps: Record<string, string> = fetchTargetAttributesCached(plugin.app, plugin, dest, globalCache);
-	
 	if (!plugin.flyweightEngine) return false;
 
-	const visibleText: string = (node.textContent || "");
+	const rawProps: Record<string, string> = fetchTargetAttributesCached(plugin.app, plugin, dest, globalCache);
+	const visibleText: string = node.textContent ?? "";
 	const resolution = plugin.flyweightEngine.getResolutionFromAttrs(dest, rawProps, visibleText, false);
 
 	if (node.getAttribute("data-scl-signature") === resolution.signature && node.classList.contains("scl-processed")) {
 		return resolution.hasMatch;
 	}
 
-	const localProps: Record<string, string> = {};
-	const propKeys = Object.keys(rawProps);
-	const propKeysLen = propKeys.length;
-	for (let i = 0; i < propKeysLen; i++) {
-		const key = propKeys[i];
-		if (key !== undefined) {
-			localProps[key] = rawProps[key] ?? "";
-		}
-	}
-	localProps["data-href"] = dest.basename;
-	localProps["path"] = dest.path;
-
-	applyStylesAndAttributesToLink(node, localProps, plugin);
+	const presentation = populatePresentationPool(resolution);
+	applyPoolToLinkElement(node, presentation, plugin);
 
 	return resolution.hasMatch;
-	
-	
 }
+
 
 /**
  * Sweeps a container or processes targeted direct nodes to assign compiled visual styles instantly.
@@ -189,19 +176,21 @@ export function updateContainer(
 ): number { 
 	if (!container.isConnected) return 0;
 
-	tagChipStyles(container, plugin);
+	const isPopupContext: boolean =
+		container.classList.contains("suggestion-container") ||
+		container.classList.contains("prompt") ||
+		container.classList.contains("modal-container") ||
+		container.closest(".suggestion-container, .prompt, .modal-container") !== null;
+
+	if (!isPopupContext && directNodes === null) {
+		tagChipStyles(container, plugin);
+	}
 
 	let styledCount = 0;
 	const nodes: HTMLElement[] = directNodes !== null ? directNodes : (typeof container.findAll === "function" ? container.findAll(selector) ?? [] : []);
 	const nodesCount = nodes.length;
 	if (nodesCount === 0) return 0;
 
-	const isPopupContext: boolean =
-		container.classList.contains("suggestion-container") ||
-		container.classList.contains("modal-container") ||
-		container.closest(".suggestion-container, .modal-container") !== null;
-
-	const isDark: boolean = (container.ownerDocument?.body ?? document.body).classList.contains("theme-dark");
 	const globalCache = plugin.attrCycleCache;
 
 	for (let i = 0; i < nodesCount; i++) {
@@ -209,7 +198,7 @@ export function updateContainer(
 		if (node === null || node.nodeType !== 1 || !node.isConnected) continue;
 
 		if (isPopupContext) {
-			const success: boolean = processPopupContextNode(node, plugin, isDark, globalCache);
+			const success: boolean = processPopupContextNode(node, plugin, globalCache);
 			if (success) styledCount += 1;
 		} else {
 			updateDivExtraAttributes(plugin.app, plugin, node, "", null, filterCollapsible);
@@ -283,21 +272,7 @@ export function updateDivExtraAttributes(
 		return;
 	}
 
-	const cachedProps: Record<string, string> = fetchTargetAttributesCached(app, plugin, dest, plugin.attrCycleCache);
-	const localProps: Record<string, string> = {};
-	const propKeys = Object.keys(cachedProps);
-	const propKeysLen = propKeys.length;
-	for (let i = 0; i < propKeysLen; i++) {
-		const key = propKeys[i];
-		if (key !== undefined) {
-			localProps[key] = cachedProps[key] ?? "";
-		}
-	}
-
-	localProps["data-href"] = dest.basename;
-	localProps["path"] = dest.path;
-
-	domBatcher.enqueue(link, localProps, plugin);
+	domBatcher.enqueue(link, resolution, plugin);
 }
 
 /**
@@ -307,13 +282,13 @@ export function updateElLinks(app: App, plugin: ResuperchargedLinks, el: HTMLEle
 	const links: NodeListOf<Element> = el.querySelectorAll("a.internal-link");
 	const linksCount: number = links.length;
 	if (linksCount === 0) return;
+	if (!plugin.flyweightEngine) return;
 
 	const destName: string = ctx.sourcePath.endsWith(".md") ? ctx.sourcePath.slice(0, -3) : ctx.sourcePath;
-	const globalCache: AttrCache = plugin.attrCycleCache;
 
 	for (let i = 0; i < linksCount; i++) {
 		const node: Element | null = links[i] ?? null;
-		if (node === null || !node.instanceOf(Element) || !node.instanceOf(HTMLElement) || node.nodeType !== 1) continue;
+		if (node === null || !node.instanceOf(HTMLElement) || node.nodeType !== 1) continue;
 		
 		const hrefAttr: string | null = node.getAttribute("href");
 		if (hrefAttr === null) continue;
@@ -325,9 +300,7 @@ export function updateElLinks(app: App, plugin: ResuperchargedLinks, el: HTMLEle
 		const dest: TFile | null = app.metadataCache.getFirstLinkpathDest(linkHref, destName) ?? null;
 		if (dest === null) continue;
 
-		const localProps: Record<string, string> = fetchTargetAttributesCached(app, plugin, dest, globalCache);
-		// ✅ FIXED: Directly pass the context plugin reference into the mutation engine thread slice
-		domBatcher.enqueue(node, localProps, plugin);
+		domBatcher.enqueue(node, dest, plugin);
 	}
 }
 

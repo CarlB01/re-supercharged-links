@@ -1,7 +1,7 @@
 // src/engine/selector-compiler.ts
 
 import { CSSLink } from "../types/css-link";
-import { cleanAttributeKey, cleanRuleValue, normalizeCachePath, parseSpaceSeparatedTokens } from "../utils/shared-utils";
+import { classifyIconToken, cleanAttributeKey, cleanRuleValue, hasTagToken, IconClassification, normalizeCachePath, parseSpaceSeparatedTokens } from "../utils/shared-utils";
 
 export type CompiledRuleType = "tag" | "path" | "attribute";
 export type DecorationToken = "italic" | "underline" | "line-through";
@@ -29,15 +29,21 @@ export interface CompiledRule {
 	readonly fontStyle: "normal" | "italic" | "underline" | "line-through";
 	readonly iconBefore: string;
 	readonly iconAfter: string;
+	readonly iconBeforeKind: IconClassification;
+	readonly iconAfterKind: IconClassification;
+	readonly lucideBeforeClass: string;
+	readonly lucideAfterClass: string;
 	readonly hasBorder: boolean;
 }
 
 export interface RuleResolution {
 	readonly hasMatch: boolean;
-	readonly matchedFlyweightIds: number[];
+	readonly matchedFlyweightIdsSignature: string;
 	readonly classes: string[]; 
 	readonly iconBefore: string;
 	readonly iconAfter: string;
+	readonly lucideBeforeClass: string;
+	readonly lucideAfterClass: string;
 	readonly style: {
 		readonly color: string;
 		readonly backgroundColor: string;
@@ -45,6 +51,25 @@ export interface RuleResolution {
 		readonly decorations: readonly DecorationToken[];
 	};
 }
+
+const EMPTY_STRING_LIST: string[] = [];
+const EMPTY_DECORATION_LIST: readonly DecorationToken[] = [];
+
+const NO_MATCH_RESOLUTION: RuleResolution = {
+	hasMatch: false,
+	matchedFlyweightIdsSignature: "",
+	classes: EMPTY_STRING_LIST,
+	iconBefore: "",
+	iconAfter: "",
+	lucideBeforeClass: "",
+	lucideAfterClass: "",
+	style: {
+		color: "",
+		backgroundColor: "",
+		fontWeight: "normal",
+		decorations: EMPTY_DECORATION_LIST
+	}
+};
 
 interface ResolveRuleResolutionInput {
 	readonly compiledRules: readonly CompiledRule[];
@@ -100,7 +125,10 @@ export function sanitizeRuleset(rules: CSSLink[] | null): { sanitized: CSSLink[]
 	return { sanitized, hasChanges };
 }
 
-export function compileSelectors(selectors: readonly CSSLink[]): CompiledRule[] {
+export function compileSelectors(
+	selectors: readonly CSSLink[],
+	registerLucide?: (iconName: string, position: "before" | "after") => string | null
+): CompiledRule[] {
 	const out: CompiledRule[] = [];
 
 	for (let i = 0; i < selectors.length; i++) {
@@ -113,6 +141,18 @@ export function compileSelectors(selectors: readonly CSSLink[]): CompiledRule[] 
 
 		const cleanAttrKey: string = type === "attribute" ? cleanAttributeKey(s.name) : "";
 		const matchFn = createMatcher(type, cleanValue, cleanAttrKey);
+
+		const iconBefore: string = (s.iconBefore ?? "").trim();
+		const iconAfter: string = (s.iconAfter ?? "").trim();
+		const iconBeforeKind: IconClassification = classifyIconToken(iconBefore);
+		const iconAfterKind: IconClassification = classifyIconToken(iconAfter);
+
+		const lucideBeforeClass: string = (registerLucide && (iconBeforeKind === "lucide" || iconBeforeKind === "invalid-lucide"))
+			? (registerLucide(iconBefore, "before") ?? "")
+			: "";
+		const lucideAfterClass: string = (registerLucide && (iconAfterKind === "lucide" || iconAfterKind === "invalid-lucide"))
+			? (registerLucide(iconAfter, "after") ?? "")
+			: "";
 
 		out.push({
 			index: i,
@@ -131,8 +171,12 @@ export function compileSelectors(selectors: readonly CSSLink[]): CompiledRule[] 
 			darkBgColor: s.darkBgColor ?? "",
 			fontWeight: (s.fontWeight === "lighter" || s.fontWeight === "bold") ? s.fontWeight : "normal",
 			fontStyle: (s.fontStyle === "italic" || s.fontStyle === "underline" || s.fontStyle === "line-through") ? s.fontStyle : "normal",
-			iconBefore: (s.iconBefore ?? "").trim(),
-			iconAfter: (s.iconAfter ?? "").trim(),
+			iconBefore,
+			iconAfter,
+			iconBeforeKind,
+			iconAfterKind,
+			lucideBeforeClass,
+			lucideAfterClass,
 			hasBorder: Boolean(s.hasBorder)
 		});
 	}
@@ -148,8 +192,7 @@ function createMatcher(
 	if (type === "tag") {
 		return (attrs: Readonly<Record<string, string>>): boolean => {
 			const rawTags: string = attrs["tags"] ?? attrs["data-link-tags"] ?? "";
-			const cleanTags: string[] = parseSpaceSeparatedTokens(rawTags);
-			return cleanTags.includes(cleanValue);
+			return hasTagToken(rawTags, cleanValue);
 		};
 	}
 
@@ -174,17 +217,20 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 	const resolvedAttrs: Readonly<Record<string, string>> = input.resolvedAttrs;
 	const isDark: boolean = input.isDark;
 	const includeTagMatchClasses: boolean = input.includeTagMatchClasses;
-
-	const matchedIds: number[] = [];
-	const matchedRuleIndexes: number[] = [];
 	
 	let hasMatch = false;
+	let matchedIdsSig = "";
+	let compositeClass = "";
 	let color = "";
 	let backgroundColor = "";
 	let fontWeight: "normal" | "lighter" | "bold" = "normal";
 	let decorationBits = 0; 
 	let iconBefore = "";
 	let iconAfter = "";
+	let iconBeforeKind: IconClassification = "none";
+	let iconAfterKind: IconClassification = "none";
+	let lucideBeforeClass = "";
+	let lucideAfterClass = "";
 	let hasBorder = false;
 
 	const rulesLen = compiledRules.length;
@@ -193,11 +239,13 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 		if (rule === null || !rule.match(resolvedAttrs)) continue;
 
 		hasMatch = true;
-		matchedRuleIndexes.push(rule.index);
+		compositeClass = compositeClass.length === 0
+			? `scl-composite-${rule.index}`
+			: `${compositeClass}-${rule.index}`;
 
 		const targetId = isDark ? rule.flyweightIdDark : rule.flyweightIdLight;
 		if (targetId > 0) {
-			matchedIds.push(targetId);
+			matchedIdsSig = matchedIdsSig.length === 0 ? `${targetId}` : `${matchedIdsSig},${targetId}`;
 		}
 
 		// 🎨 Siste regel overskriver farge og bakgrunn helt lineært
@@ -218,30 +266,64 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 		if (rule.fontStyle === "line-through") decorationBits |= DECOR_LINE_THROUGH;
 
 		// 🐕 Siste regel erstatter forrige ikon fullstendig
-		if (rule.iconBefore.length > 0) iconBefore = rule.iconBefore;
-		if (rule.iconAfter.length > 0) iconAfter = rule.iconAfter;
+		if (rule.iconBefore.length > 0) {
+			iconBefore = rule.iconBefore;
+			iconBeforeKind = rule.iconBeforeKind;
+			lucideBeforeClass = rule.lucideBeforeClass;
+		}
+		if (rule.iconAfter.length > 0) {
+			iconAfter = rule.iconAfter;
+			iconAfterKind = rule.iconAfterKind;
+			lucideAfterClass = rule.lucideAfterClass;
+		}
 		if (rule.hasBorder) hasBorder = true;
 	}
 
-	const decorations: DecorationToken[] = [];
-	if ((decorationBits & DECOR_ITALIC) !== 0) decorations.push("italic");
-	if ((decorationBits & DECOR_UNDERLINE) !== 0) decorations.push("underline");
-	if ((decorationBits & DECOR_LINE_THROUGH) !== 0) decorations.push("line-through");
+	if (!hasMatch) {
+		return NO_MATCH_RESOLUTION;
+	}
+
+	const decorations: DecorationToken[] = decorationBits === 0 ? (EMPTY_DECORATION_LIST as DecorationToken[]) : [];
+	if (decorationBits !== 0) {
+		if ((decorationBits & DECOR_ITALIC) !== 0) decorations.push("italic");
+		if ((decorationBits & DECOR_UNDERLINE) !== 0) decorations.push("underline");
+		if ((decorationBits & DECOR_LINE_THROUGH) !== 0) decorations.push("line-through");
+	}
 
 	const classList: string[] = [];
-	
-	// Lag den unike sammensatte klassen for det globale stilarket
-	if (matchedRuleIndexes.length > 0) {
-		classList.push(`scl-composite-${matchedRuleIndexes.join("-")}`);
+	if (compositeClass.length > 0) {
+		classList.push(compositeClass);
 	}
 	
-	// Sjekk for emoji-konflikter i lenketeksten for de-duplisering via Extended_Pictographic
+	// Sjekk for emoji-konflikter i lenketeksten (unngå falsk deduplisering på Lucide-navn som "star" i [[star-wars]])
 	const targetText: string = (input.visibleText ?? "").trim();
-	const hasBeforeConflict = /^\p{Extended_Pictographic}/u.test(targetText) || (iconBefore.length > 0 && targetText.startsWith(iconBefore));
-	const hasAfterConflict = /\p{Extended_Pictographic}$/u.test(targetText) || (iconAfter.length > 0 && targetText.endsWith(iconAfter));
+	const textLen: number = targetText.length;
 
-	if (input.skipIconBefore || hasBeforeConflict) iconBefore = "";
-	if (input.skipIconAfter || hasAfterConflict) iconAfter = "";
+	if (input.skipIconBefore) {
+		iconBefore = "";
+		lucideBeforeClass = "";
+	} else if (iconBefore.length > 0 && textLen > 0) {
+		const startsWithNonAscii: boolean = targetText.charCodeAt(0) > 127;
+		const hasBeforeConflict: boolean = (startsWithNonAscii && /^\p{Extended_Pictographic}/u.test(targetText)) ||
+			(iconBeforeKind === "emoji-or-text" && targetText.startsWith(iconBefore));
+		if (hasBeforeConflict) {
+			iconBefore = "";
+			lucideBeforeClass = "";
+		}
+	}
+
+	if (input.skipIconAfter) {
+		iconAfter = "";
+		lucideAfterClass = "";
+	} else if (iconAfter.length > 0 && textLen > 0) {
+		const endsWithNonAscii: boolean = targetText.charCodeAt(textLen - 1) > 127;
+		const hasAfterConflict: boolean = (endsWithNonAscii && /\p{Extended_Pictographic}$/u.test(targetText)) ||
+			(iconAfterKind === "emoji-or-text" && targetText.endsWith(iconAfter));
+		if (hasAfterConflict) {
+			iconAfter = "";
+			lucideAfterClass = "";
+		}
+	}
 
 	if (hasBorder) {
 		classList.push("scl-has-border");
@@ -249,23 +331,32 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 	
 	if (includeTagMatchClasses) {
 		const rawTagsField: string = resolvedAttrs["tags"] ?? "";
-		const tagsArray: string[] = parseSpaceSeparatedTokens(rawTagsField);
-
-		const tagsLen = tagsArray.length;
-		for (let j = 0; j < tagsLen; j++) {
-			const cleanTag = tagsArray[j];
-			if (cleanTag !== undefined && cleanTag !== null && cleanTag.length > 0) {
-				classList.push(`scl-match-tag-${cleanTag}`);
+		const rawLen: number = rawTagsField.length;
+		let pos = 0;
+		while (pos < rawLen) {
+			while (pos < rawLen) {
+				const c: number = rawTagsField.charCodeAt(pos);
+				if (c > 32 && c !== 35) break;
+				pos++;
 			}
+			if (pos >= rawLen) break;
+
+			const start: number = pos;
+			while (pos < rawLen && rawTagsField.charCodeAt(pos) > 32) {
+				pos++;
+			}
+			classList.push(`scl-match-tag-${rawTagsField.substring(start, pos).toLowerCase()}`);
 		}
 	}
 
 	return {
-		hasMatch,
-		matchedFlyweightIds: matchedIds,
+		hasMatch: true,
+		matchedFlyweightIdsSignature: matchedIdsSig,
 		classes: classList,
 		iconBefore,
-		iconAfter, 
+		iconAfter,
+		lucideBeforeClass,
+		lucideAfterClass,
 		style: { color, backgroundColor, fontWeight, decorations }
 	};
 }

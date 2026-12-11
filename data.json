@@ -193,9 +193,55 @@
       "value": "pdf",
       "iconBefore": "📈",
       "lightColor": "#aba503",
-      "darkColor": "#f29a8c",
+      "darkColor": "#b45041",
       "_flyweightIdLight": 35,
       "_flyweightIdDark": 36
+    },
+    {
+      "type": "tag",
+      "value": "tilstand",
+      "iconBefore": "lucide-airplay",
+      "lightColor": "#931f74",
+      "darkColor": "#f28cd7",
+      "_flyweightIdLight": 37,
+      "_flyweightIdDark": 38,
+      "hasBorder": true,
+      "iconAfter": "lucide-a-arrow-down"
+    },
+    {
+      "type": "tag",
+      "value": "psyk",
+      "lightColor": "#931f4a",
+      "darkColor": "#f28cb2",
+      "_flyweightIdLight": 39,
+      "_flyweightIdDark": 40
+    },
+    {
+      "type": "tag",
+      "value": "ha",
+      "lightColor": "#1f8f93",
+      "darkColor": "#8ceff2",
+      "_flyweightIdLight": 41,
+      "_flyweightIdDark": 42
+    },
+    {
+      "type": "tag",
+      "value": "hds",
+      "lightColor": "#bc3434",
+      "darkColor": "#3271b3",
+      "_flyweightIdLight": 43,
+      "_flyweightIdDark": 44,
+      "iconBefore": "lucide-stars",
+      "lightBgColor": "#bfe274",
+      "darkBgColor": "#96a013"
+    },
+    {
+      "type": "tag",
+      "value": "new-tag",
+      "lightColor": "#1f9370",
+      "darkColor": "#8cf2d4",
+      "_flyweightIdLight": 45,
+      "_flyweightIdDark": 46
     }
   ],
   "scl_value_10": "haha",

@@ -11,22 +11,17 @@ import ResuperchargedLinks from "./main";
 export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): void {
 	
 	const updateLinksDebounced = debounce((_file: TFile | null) => {
-		if (!app.workspace.layoutReady) return;
-
-		plugin.cacheManager.clearAttrCycleCache();
+		if (!app.workspace.layoutReady || document.visibilityState !== "visible") return;
 		
 		const trackingActive: boolean = plugin.telemetry.getTrackingState();
-		const startMark: number = trackingActive ? Date.now() : 0;
+		const startMark: number = trackingActive ? performance.now() : 0;
 
-		// Execute core static leaf rebuilds via our single source of truth reconciler
-		updateVisibleLinks(app, plugin);
+		const nodesProcessed: number = updateVisibleLinks(app, plugin);
 
 		if (trackingActive) {
-			const elapsed: number = Date.now() - startMark;
-			const nodesCount: number = plugin.telemetry.getTotalNodesEvaluated();
-			plugin.telemetry.recordUpdateCycle(elapsed, nodesCount);
+			const elapsed: number = performance.now() - startMark;
+			plugin.telemetry.recordUpdateCycle(elapsed, nodesProcessed);
 		}
-
 	}, 200, false);
 
 	plugin.registerMarkdownPostProcessor((el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
@@ -51,6 +46,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 	}));
 
 	plugin.registerEvent(app.workspace.on("layout-change", (): void => {
+		if (!app.workspace.layoutReady) return;
 		initViewObservers(plugin);
 		updateLinksDebounced(null);
 	}));
@@ -94,7 +90,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 	// handle light/dark mode changes
 	const handleThemeChangeDebounced = debounce((): void => {
 		if (!app.workspace.layoutReady) return;
-		plugin.flyweightEngine.compileActiveAttributes();
+		plugin.flyweightEngine.syncThemeMode();
 		plugin.cacheManager.clearAttrCycleCache();
 		app.workspace.trigger("resupercharged-links:rules-changed");
 		updateVisibleLinks(app, plugin);
@@ -114,6 +110,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 		if (!app.workspace.layoutReady) return;
 
 		window.requestAnimationFrame((): void => {
+			plugin.flyweightEngine.syncThemeMode();
 			plugin.cacheManager.clearAttrCycleCache();
 			updateVisibleLinks(app, plugin);
 			forceLivePreviewRefresh(app);

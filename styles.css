@@ -12,18 +12,13 @@
 /* Standard for alle stylede lenker (Reading Mode & Live Preview): ekte inline-flyt uten !important */
 .scl-processed,
 .internal-link[class*='scl-'] {
-  display: inline;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  vertical-align: baseline;
-  line-height: 1.15;
-
-  /* Blank (transparent) ramme som standard for stabil layout uten hopp */
+  
   border: var(--scl-border) solid transparent;
   border-radius: var(--scl-curve);
   padding-left: var(--scl-padding);
   padding-right: var(--scl-padding);
-
   background-color: var(--scl-bg, transparent);
 }
 
@@ -35,11 +30,9 @@
 
 /* Live Preview (CodeMirror): deler opp rammen på første/siste token i en splittet lenke */
 .cm-line [class*='scl-'] {
-  display: inline;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  vertical-align: baseline;
-  line-height: 1.15;
+  
   color: var(--scl-color, inherit);
   background-color: var(--scl-bg, transparent);
 
@@ -131,7 +124,7 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 :is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .search-result-file-matches).scl-with-after,
 :is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .search-result-file-matches) :is(.scl-with-before, .scl-with-after) {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   vertical-align: baseline;
   white-space: nowrap;
 }
@@ -143,26 +136,79 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 }
 
 /* Icon presentation */
+/* Kun enkeltlinje-UI (faner, filutforsker, søk, popups) trenger inline-flex + nowrap for ikoner */
+:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .search-result-file-matches):is(.scl-with-before, .scl-with-after, .scl-lucide-before, .scl-lucide-after),
+:is(.workspace-tab-header-inner-title, .nav-file-title-content, .tree-item-inner, .search-result-file-matches) :is(.scl-with-before, .scl-with-after, .scl-lucide-before, .scl-lucide-after) {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+/* I popups (.suggestion-item) må display være inline-block slik at Flexbox ikke spiser mellomrom rundt .suggestion-highlight */
+.suggestion-item :is(.scl-with-before, .scl-with-after, .scl-lucide-before, .scl-lucide-after) {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* Icon presentation (Emojier & tekst) */
 .scl-with-after::after,
 .scl-with-before::before {
-  display: inline;
+  display: inline-block;
+  font-size: 0.92em;
   line-height: 1;
+  vertical-align: 0.12em;
+}
+
+/* Synkroniser CM6 (Edit) grunnlinje med Reading Mode */
+.cm-line .scl-with-before::before,
+.cm-line .scl-with-after::after {
+position: relative;
+  top: -0.19em;
 }
 
 .scl-with-before::before {
-  content: var(--scl-icon-before, "") var(--scl-no-break, ""); 
+  content: var(--scl-icon-before) var(--scl-no-break); 
 }
+
 .scl-with-after::after { 
-  content: var(--scl-no-break, "") var(--scl-icon-after);
+  content: var(--scl-no-break) var(--scl-icon-after);
+}
+
+/* Lucide SVG-maskering */
+.scl-lucide-before::before,
+.scl-lucide-after::after {
+  content: var(--scl-no-break, "\2060");
+  display: inline;
+  padding-left: 0.9em; /* Gir bredde uten inline-block! */
+  background-color: currentColor;
+  -webkit-mask-size: 0.88em 0.88em;
+  mask-size: 0.88em 0.88em;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: left center;
+  mask-position: left center;
+}
+
+.scl-lucide-before::before {
+  -webkit-mask-image: var(--scl-lucide-before);
+  mask-image: var(--scl-lucide-before);
+}
+
+.scl-lucide-after::after {
+  -webkit-mask-image: var(--scl-lucide-after);
+  mask-image: var(--scl-lucide-after);
+  -webkit-mask-position: right center;
+  mask-position: right center;
 }
 
 /* Lim fast åpnings- og lukkeklammer ([[ og ]]) til første/siste ord i CM6 når lenken er åpen */
 .cm-line .cm-formatting-link .scl-first::after {
-  content: var(--scl-no-break, "\2060");
+  content: var(--scl-no-break);
 }
 
 .cm-line .cm-formatting-link .scl-last::before {
-  content: var(--scl-no-break, "\2060");
+  content: var(--scl-no-break);
 }
 
 /* =========================================================================
@@ -479,10 +525,44 @@ a.tag.scl-tag-chip.scl-has-border {
       }
     }
 
+    &.scl-row-iconbefore .setting-item-control,
+    &.scl-row-iconafter .setting-item-control {
+      gap: 0.5em;
+    }
+
     &.scl-row-iconbefore .setting-item-control input[type="text"],
     &.scl-row-iconafter .setting-item-control input[type="text"] {
-      width: 6ch;
-      text-align: center;
+      width: 16ch;
+      text-align: right;
+    }
+
+    .scl-icon-live-preview {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.75em;
+      height: 1.75em;
+      border-radius: 0.25em;
+      border: 0.0625em solid var(--background-modifier-border);
+      background-color: var(--background-secondary);
+      color: var(--text-muted);
+      flex-shrink: 0;
+
+      svg {
+        width: 1em;
+        height: 1em;
+      }
+
+      &.is-valid-lucide {
+        color: var(--text-normal);
+        border-color: var(--interactive-accent);
+      }
+
+      &.is-invalid-icon {
+        color: var(--text-error);
+        border-color: var(--text-error);
+        opacity: 0.8;
+      }
     }
 
     &.scl-row-value .setting-item-control input[type="text"] {
@@ -543,6 +623,12 @@ a.tag.scl-tag-chip.scl-has-border {
       flex-shrink: 0;
     }
 
+    .scl-undo-btn,
+    .scl-redo-btn {
+      transition: opacity 0.15s ease-in-out;
+    }
+
+
     input[type="color"] {
       -webkit-appearance: none;
       appearance: none;
@@ -591,9 +677,58 @@ a.tag.scl-tag-chip.scl-has-border {
     }
 
   }
+
+  .scl-icon-live-preview {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75em;
+    height: 1.75em;
+    border-radius: 0.25em;
+    border: 0.0625em solid var(--background-modifier-border);
+    background-color: var(--background-secondary);
+    color: var(--text-muted);
+    flex-shrink: 0;
+
+    svg {
+      width: 1em;
+      height: 1em;
+    }
+
+    &.is-valid-lucide {
+      color: var(--text-normal);
+      border-color: var(--interactive-accent);
+    }
+
+    &.is-invalid-icon {
+      color: var(--text-error);
+      border-color: var(--text-error);
+      opacity: 0.8;
+    }
+  }
 }
 
-.scl-undo-btn,
-.scl-redo-btn {
-  transition: opacity 0.15s ease-in-out;
+/* =========================================================================
+   4) LUCIDE ICON AUTOCOMPLETE SUGGESTIONS
+   ========================================================================= */
+.scl-icon-suggestion-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+
+  .scl-icon-suggestion-preview {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.1em;
+    height: 1.1em;
+    color: var(--text-accent);
+    flex-shrink: 0;
+
+    svg {
+      width: 100%;
+      height: 100%;
+    }
+  }
 }
+

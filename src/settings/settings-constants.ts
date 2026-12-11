@@ -18,11 +18,11 @@ export const DEFAULT_SETTINGS: SCLSettings = {
  * 🔒 EDITABLE BLUEPRINT PROPERTIES
  * Registry of properties allowed to be dynamically updated inside the rule configurations channel.
  */
-export const EDITABLE_PROPERTIES: readonly string[] = [
+export const EDITABLE_PROPERTIES: ReadonlySet<string> = new Set<string>([
 	"type", "name", "value", "iconBefore", "iconAfter", 
 	"lightColor", "darkColor", "lightBgColor", "darkBgColor", 
 	"fontWeight", "fontStyle", "hasBorder"
-];
+]);
 
 /**
  * 🎨 DROP-DOWN SELECTION DICTIONARIES

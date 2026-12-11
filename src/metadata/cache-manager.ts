@@ -1,8 +1,8 @@
 // src/metadata/cache-manager.ts
 
-import { App, debounce } from "obsidian";
+import { App, debounce, getIcon } from "obsidian";
 import ResuperchargedLinks from "../core/main";
-import { compactPrefixes, extractPathFromCacheKey, normalizeCachePath, normalizePathForQueue } from "../utils/shared-utils";
+import { classifyIconToken, compactPrefixes, extractPathFromCacheKey, normalizeCachePath, normalizePathForQueue } from "../utils/shared-utils";
 import { updateVisibleLinks } from "../rendering/workspace-renderer";
 import { CompiledRule, compileSelectors } from "../engine/selector-compiler";
 
@@ -20,6 +20,9 @@ export class AttributeCacheManager {
 	private readonly pendingChangedPaths: Set<string> = new Set();
 	private readonly pendingChangedPrefixes: Set<string> = new Set();
 	private readonly pathIndex: Map<string, Set<string>> = new Map();
+	private readonly lucideBeforeClassCache: Map<string, string | null> = new Map();
+	private readonly lucideAfterClassCache: Map<string, string | null> = new Map();
+	private lucideStyleSheetEl: HTMLStyleElement | null = null;
 
 	// Pre-sized capacities preventing dynamic V8 memory recycling during long sessions
 	private readonly ATTR_CACHE_TTL_MS: number = 10 * 60 * 1000; // 10 minutes
@@ -47,6 +50,13 @@ export class AttributeCacheManager {
 		this.pendingChangedPrefixes.clear();	
 		this.compiledRules = [];
 		this.compiledTagRules = [];
+
+		this.lucideBeforeClassCache.clear();
+		this.lucideAfterClassCache.clear();
+		if (this.lucideStyleSheetEl !== null) {
+			this.lucideStyleSheetEl.remove();
+			this.lucideStyleSheetEl = null;
+		}
 	}
 
 	public triggerScheduleRefresh(): void {
@@ -56,7 +66,7 @@ export class AttributeCacheManager {
 	public bumpRuleConfigVersion(): void {
 		this.ruleConfigVersion += 1;
 		const selectorsArray = this.plugin.settings?.selectors ?? [];
-		this.compiledRules = compileSelectors(selectorsArray);
+		this.compiledRules = compileSelectors(selectorsArray, this.getOrRegisterLucideClass.bind(this));
 		this.compiledTagRules = this.compiledRules.filter((r) => r.type === "tag");
 		this.clearAttrCycleCache();
 	}
@@ -117,16 +127,9 @@ export class AttributeCacheManager {
 		const targetKeys: Set<string> | undefined = this.pathIndex.get(normalizedPath);
 
 		if (targetKeys !== undefined) {
-			// Copy keys out to avoid cross-mutation issues during index eviction loops
-			const keysArray: string[] = Array.from(targetKeys);
-			const len = keysArray.length;
-			
-			for (let i = 0; i < len; i++) {
-				const key = keysArray[i];
-				if (key !== undefined && key !== null) {
-					this.attrCycleCache.delete(key);
-					this.attrCacheTouchedAt.delete(key);
-				}
+			for (const key of targetKeys) {
+				this.attrCycleCache.delete(key);
+				this.attrCacheTouchedAt.delete(key);
 			}
 			this.pathIndex.delete(normalizedPath);
 		}
@@ -210,7 +213,7 @@ export class AttributeCacheManager {
 
 		const pathsToDelete: string[] = [];
 
-		for (const [currentPath] of this.pathIndex) {
+		for (const currentPath of this.pathIndex.keys()) {
 			const cleanCurrent: string = normalizeCachePath(currentPath);
 			if (cleanCurrent === normalizedPrefix || cleanCurrent.startsWith(cleanPrefix)) {
 				pathsToDelete.push(currentPath);
@@ -230,6 +233,60 @@ export class AttributeCacheManager {
 		this.attrCycleCache.clear();
 		this.attrCacheTouchedAt.clear();
 		this.pathIndex.clear();
+	}
+
+	public getOrRegisterLucideClass(iconName: string, position: "before" | "after"): string | null {
+		const targetCache = position === "before" ? this.lucideBeforeClassCache : this.lucideAfterClassCache;
+		const cached: string | null | undefined = targetCache.get(iconName);
+		if (cached !== undefined) {
+			return cached;
+		}
+
+		const kind = classifyIconToken(iconName);
+		if (kind === "none" || kind === "emoji-or-text") {
+			targetCache.set(iconName, null);
+			return null;
+		}
+
+		const resolvedName: string = kind === "lucide" ? iconName : "help-circle";
+		const svgEl: SVGSVGElement | null = getIcon(resolvedName);
+		if (svgEl === null) {
+			targetCache.set(iconName, null);
+			return null;
+		}
+
+		const fallbackAlreadyCached: string | null | undefined = targetCache.get(resolvedName);
+		if (fallbackAlreadyCached !== undefined) {
+			targetCache.set(iconName, fallbackAlreadyCached);
+			return fallbackAlreadyCached;
+		}
+
+		const safeName: string = resolvedName.replace(/[^a-zA-Z0-9_-]/g, "-");
+		const safeClass: string = position === "before" ? `scl-lib-${safeName}` : `scl-lia-${safeName}`;
+		const cssVar: string = position === "before" ? "--scl-lucide-before" : "--scl-lucide-after";
+
+		const rawSvg: string = svgEl.outerHTML;
+		const encodedSvg: string = encodeURIComponent(rawSvg)
+			.replace(/'/g, "%27")
+			.replace(/"/g, "%22");
+		const dataUri: string = `url("data:image/svg+xml;utf8,${encodedSvg}")`;
+
+		if (this.lucideStyleSheetEl === null) {
+			this.lucideStyleSheetEl = document.getElementById("scl-lucide-icons-sheet") as HTMLStyleElement | null;
+			if (this.lucideStyleSheetEl === null) {
+				this.lucideStyleSheetEl = document.createElement("style");
+				this.lucideStyleSheetEl.id = "scl-lucide-icons-sheet";
+				document.head.appendChild(this.lucideStyleSheetEl);
+			}
+		}
+
+		this.lucideStyleSheetEl.appendChild(
+			document.createTextNode(`.${safeClass}{${cssVar}:${dataUri};}\n`)
+		);
+
+		targetCache.set(resolvedName, safeClass);
+		targetCache.set(iconName, safeClass);
+		return safeClass;
 	}
 
 	public flushPendingRefresh(): void {
@@ -252,12 +309,12 @@ export class AttributeCacheManager {
 		}
 
 		const trackingActive: boolean = this.plugin.telemetry.getTrackingState();
-		const startMark: number = trackingActive ? Date.now() : 0;
+		const startMark: number = trackingActive ? performance.now() : 0;
 
 		const nodesProcessed: number = updateVisibleLinks(this.app, this.plugin, { paths: pathSet, prefixes: prefixSet });
 
 		if (trackingActive) {
-			const elapsed: number = Date.now() - startMark;
+			const elapsed: number = performance.now() - startMark;
 			this.plugin.telemetry.recordUpdateCycle(elapsed, nodesProcessed);
 		}
 	}

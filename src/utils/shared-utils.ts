@@ -1,6 +1,10 @@
 // src/utils/shared-utils.ts
 
 import { StateEffect } from "@codemirror/state";
+import { getIcon } from "obsidian";
+
+export type IconClassification = "none" | "lucide" | "emoji-or-text" | "invalid-lucide";
+
 /**
  * Global CM6-effekt som tvinger dekoratører til å regenerere visuelle elementer
  * uten å endre på selve dokumentteksten eller ødelegge angrehistorikk (undo-stack).
@@ -138,15 +142,46 @@ export function normalizeCachePath(path: string | null | undefined): string {
 	return hasUppercase ? trimmed.toLowerCase() : trimmed;
 }
 
-/**
- * Granular linear scan processing space-separated strings via inline padding maps.
- */
 export function hasTagToken(rawTags: string | null | undefined, targetCleanTag: string): boolean {
-	const tags: string = (rawTags ?? "").toLowerCase();
-	if (tags.length === 0 || targetCleanTag.length === 0) return false;
+	if (!rawTags) return false;
+	const rawLen: number = rawTags.length;
+	const targetLen: number = targetCleanTag.length;
+	if (rawLen === 0 || targetLen === 0) return false;
 
-	const paddedTags: string = " " + tags.replace(/#/g, "") + " ";
-	return paddedTags.includes(" " + targetCleanTag + " ");
+	let i = 0;
+	while (i < rawLen) {
+		// Hopp over whitespace (<= 32) og '#' (35)
+		while (i < rawLen) {
+			const c: number = rawTags.charCodeAt(i);
+			if (c > 32 && c !== 35) break;
+			i++;
+		}
+		if (i >= rawLen) break;
+
+		// Finn slutten av nåværende tag-token
+		const tokenStart: number = i;
+		while (i < rawLen && rawTags.charCodeAt(i) > 32) {
+			i++;
+		}
+
+		// Sammenlign direkte hvis lengden matcher (case-insensitiv ASCII)
+		if (i - tokenStart === targetLen) {
+			let matched = true;
+			for (let j = 0; j < targetLen; j++) {
+				let c1: number = rawTags.charCodeAt(tokenStart + j);
+				let c2: number = targetCleanTag.charCodeAt(j);
+				if (c1 >= 65 && c1 <= 90) c1 += 32;
+				if (c2 >= 65 && c2 <= 90) c2 += 32;
+				if (c1 !== c2) {
+					matched = false;
+					break;
+				}
+			}
+			if (matched) return true;
+		}
+	}
+
+	return false;
 }
 
 /**
@@ -355,4 +390,26 @@ export function stringifyTags(tags: string[]): string {
 		}
 	}
 	return result;
+}
+
+/**
+ * Én samlet sannhetskilde for klassifisering av ikon-strenger på tvers av
+ * regelmotor (deduplisering), cache-manager (SVG-injeksjon) og settings-UI.
+ */
+export function classifyIconToken(rawIcon: string): IconClassification {
+	const trimmed: string = rawIcon.trim();
+	if (trimmed.length === 0) return "none";
+
+	// 1. Inneholder strengen Unicode-emoji/piktogram eller ikke-ASCII-tegn? -> Emoji/tekst
+	if (/\p{Extended_Pictographic}/u.test(trimmed) || !/^[a-z0-9-]+$/i.test(trimmed)) {
+		return "emoji-or-text";
+	}
+
+	// 2. Sjekk om Obsidian har et registrert Lucide-ikon med dette navnet
+	if (getIcon(trimmed) !== null) {
+		return "lucide";
+	}
+
+	// 3. Rene ASCII-bokstaver/bindestreker som ikke finnes i Lucide -> Ugyldig Lucide-navn
+	return "invalid-lucide";
 }

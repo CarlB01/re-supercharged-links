@@ -16,6 +16,9 @@ const scheduledContainerUpdates: WeakMap<HTMLElement, number> = new WeakMap<HTML
 const observerRegistry: WeakMap<HTMLElement, Map<string, MutationObserver>> = new WeakMap<HTMLElement, Map<string, MutationObserver>>();
 const modalObserverRegistry: WeakMap<Document, MutationObserver> = new WeakMap<Document, MutationObserver>();
 
+const MODAL_PROPERTY_SELECTOR = "div.multi-select-pill-content.internal-link, div.multi-select-pill-content[data-href], div.metadata-link-inner, .suggestion-title, .suggestion-note";
+const MODAL_SCOPE_SELECTOR = ".suggestion-container, .prompt, .modal-container, .popover, .metadata-container";
+
 const EXCLUDED_FALLBACK_VIEW_TYPES = new Set([
 	"markdown",
 	"canvas",
@@ -34,10 +37,6 @@ const EXCLUDED_FALLBACK_VIEW_TYPES = new Set([
 	"bases"
 ]);
 
-/**
- * Automatisk fallback for tredjeparts sidepanel-plugins (f.eks. Checklist, Tasks, Calendar)
- * som bruker standard <a class="internal-link" data-href="..."> uten å gå gjennom MarkdownPostProcessor.
- */
 export function registerFallbackViewObservers(plugin: ResuperchargedLinks): void {
 	const selector = "a.internal-link[data-href], span.internal-link[data-href]";
 
@@ -45,9 +44,9 @@ export function registerFallbackViewObservers(plugin: ResuperchargedLinks): void
 		const viewType = leaf.view?.getViewType() ?? "";
 		if (viewType.length === 0 || EXCLUDED_FALLBACK_VIEW_TYPES.has(viewType)) return;
 
-		registerViewType(viewType, plugin, selector, true);
+		const isNewView = registerViewType(viewType, plugin, selector, true);
 
-		if (leaf.view?.containerEl) {
+		if (isNewView && leaf.view?.containerEl) {
 			updateContainer(leaf.view.containerEl, plugin, selector);
 		}
 	});
@@ -139,9 +138,10 @@ export function registerViewType(
 	selector: string,
 	updateDynamic = false,
 	filterCollapsible = false
-): void {
+): boolean {
 	const leaves: WorkspaceLeaf[] = plugin.app.workspace.getLeavesOfType(viewTypeName) ?? [];
 	const leavesCount = leaves.length;
+	let registeredNew = false;
 
 	for (let i = 0; i < leavesCount; i++) {
 		const leaf: WorkspaceLeaf | null = leaves[i] ?? null;
@@ -171,11 +171,15 @@ export function registerViewType(
 		} else {
 			watchContainer(uniqueViewKey, observerKey, container, plugin, selector, filterCollapsible);
 		}
+		registeredNew = true;
 	}
+
+	return registeredNew;
 }
 
 /**
  * Handles popup switchers, suggestion layers, and native property panel layout injections.
+ * Scopes DOM queries strictly to mutated modal/property containers instead of scanning document.body.
  */
 export function initModalObservers(plugin: ResuperchargedLinks, doc: Document): void {
 	const rootTarget: HTMLElement | null = doc.documentElement ?? doc.body;
@@ -192,40 +196,90 @@ export function initModalObservers(plugin: ResuperchargedLinks, doc: Document): 
 		}
 	}
 
-	// Catch frontmatter pill alterations instantly
-	const config: MutationObserverInit = { subtree: true, childList: true, attributes: true, attributeFilter: ["data-href", "class"] };
+	const config: MutationObserverInit = {
+		subtree: true,
+		childList: true,
+		attributes: true,
+		attributeFilter: ["data-href", "class"]
+	};
 
 	const ObserverCtor = doc.defaultView?.MutationObserver ?? window.MutationObserver;
 	const observer: MutationObserver = new ObserverCtor((records: MutationRecord[]): void => {
-
 		const recordsCount = records.length;
-		let shouldTriggerSweep = false;
+		const scopedContainers: Set<HTMLElement> = new Set<HTMLElement>();
+		const directTargets: HTMLElement[] = [];
 
 		for (let i = 0; i < recordsCount; i++) {
 			const mutation: MutationRecord | null = records[i] ?? null;
 			if (mutation === null) continue;
 
-			// Trigger sweep if elements are added, or if a frontmatter metadata link modifies its reference attributes
 			if (mutation.type === "childList" && mutation.addedNodes.length > 0) {
-				shouldTriggerSweep = true;
-				break;
+				const addedLen = mutation.addedNodes.length;
+				let hasRelevantAddition = false;
+
+				for (let j = 0; j < addedLen; j++) {
+					const node = mutation.addedNodes[j] ?? null;
+					if (node !== null && node.nodeType === 1) {
+						const el = node as HTMLElement;
+						if (el.classList.contains("scl-processed")) continue;
+						hasRelevantAddition = true;
+						break;
+					}
+				}
+
+				if (hasRelevantAddition && isHtmlElement(mutation.target)) {
+					const directScope: HTMLElement | null = mutation.target.closest<HTMLElement>(MODAL_SCOPE_SELECTOR);
+					if (directScope !== null) {
+						scopedContainers.add(directScope);
+					} else {
+						// Ny popup/modal lagt direkte inn på document.body (f.eks. ved "[[")
+						for (let j = 0; j < addedLen; j++) {
+							const node = mutation.addedNodes[j] ?? null;
+							if (node !== null && node.nodeType === 1) {
+								const el = node as HTMLElement;
+								if (el.matches(MODAL_SCOPE_SELECTOR)) {
+									scopedContainers.add(el);
+								} else {
+									const nestedScope = el.querySelector<HTMLElement>(MODAL_SCOPE_SELECTOR);
+									if (nestedScope !== null) {
+										scopedContainers.add(nestedScope);
+									}
+								}
+							}
+						}
+					}
+				}
+
 			} else if (mutation.type === "attributes" && isHtmlElement(mutation.target)) {
+				const targetEl = mutation.target;
 				if (
-					mutation.target.classList.contains("multi-select-pill-content") || 
-					mutation.target.classList.contains("metadata-link-inner")
+					targetEl.classList.contains("multi-select-pill-content") ||
+					targetEl.classList.contains("metadata-link-inner")
 				) {
-					shouldTriggerSweep = true;
-					break;
+					directTargets.push(targetEl);
 				}
 			}
 		}
 
-		if (shouldTriggerSweep) {
-			const propertySelector = "div.multi-select-pill-content.internal-link, div.multi-select-pill-content[data-href], div.metadata-link-inner, .suggestion-title, .suggestion-note";
-			
-			const activeRoot = doc.body ?? rootTarget;
-			updateContainer(activeRoot, plugin, propertySelector);
+		if (scopedContainers.size === 0 && directTargets.length === 0) return;
+
+		if (directTargets.length > 0) {
+			const fallbackRoot = doc.body ?? rootTarget;
+			updateContainer(fallbackRoot, plugin, MODAL_PROPERTY_SELECTOR, false, directTargets);
 		}
+
+		for (const container of scopedContainers) {
+			if (container.isConnected) {
+				if (container.matches(".suggestion-container, .prompt")) {
+					updateContainer(container, plugin, MODAL_PROPERTY_SELECTOR);
+				} else {
+					scheduleContainerUpdate(container, (): void => {
+						updateContainer(container, plugin, MODAL_PROPERTY_SELECTOR);
+					});
+				}
+			}
+		}
+
 	});
 
 	observer.observe(rootTarget, config);

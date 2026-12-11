@@ -222,15 +222,11 @@ export class LivePreviewDecorator {
 	private patchLineDecorations(view: EditorView, line: Line): void {
 		const rawDecos = this.buildRawDecos(view, line.from, line.to);
 		
-		// V8 FAST PATH: Hvis det ikke er noen lenker på linjen, bare rens intervallet
-		// CodeMirror krever et array, aldri undefined. Vi passer på stabil form.
-		const patchArray = rawDecos.map(d => ({ from: d.from, to: d.to, value: d.value }));
-
 		this.decorations = this.decorations.update({
 			filterFrom: line.from,
 			filterTo: line.to,
 			filter: () => false, 
-			add: patchArray // 🌟 Type-sikker og akseptert av CodeMirror Overload!
+			add: rawDecos
 		});
 	}
 
@@ -238,18 +234,20 @@ export class LivePreviewDecorator {
 	 * Patches multiple lines sequentially in ascending structural order.
 	 */
 	private patchMultipleLines(view: EditorView, lines: Line[]): void {
-		const sortedLines = [...lines].sort((a, b) => a.from - b.from);
+		lines.sort((a, b) => a.from - b.from);
 		let currentDecorations = this.decorations;
 
-		for (const line of sortedLines) {
-			const rawDecos = this.buildRawDecos(view, line.from, line.to);
-			const patchArray = rawDecos.map(d => ({ from: d.from, to: d.to, value: d.value }));
+		const count = lines.length;
+		for (let i = 0; i < count; i++) {
+			const line = lines[i];
+			if (line === undefined) continue;
 
+			const rawDecos = this.buildRawDecos(view, line.from, line.to);
 			currentDecorations = currentDecorations.update({
 				filterFrom: line.from,
 				filterTo: line.to,
 				filter: () => false,
-				add: patchArray
+				add: rawDecos
 			});
 		}
 

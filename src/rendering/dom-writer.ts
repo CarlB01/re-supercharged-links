@@ -4,30 +4,31 @@ import ResuperchargedLinks from "../core/main";
 import { populatePresentationPool, PreAllocatedPresentation } from "../engine/flyweight-style-pool";
 import { parseSpaceSeparatedTokens } from "../utils/shared-utils";
 
+const REUSABLE_TAG_TOKEN_SET: Set<string> = new Set<string>();
+
 export function clearExtraDOMAttributes(link: HTMLElement, plugin: ResuperchargedLinks): void {
 	link.removeAttribute("data-scl-signature");
 
 	let i = link.classList.length;
 	while (i--) {
 		const cls = link.classList.item(i);
-		if (cls !== null) {
-			if (cls === "scl-processed" || cls.startsWith("scl-")) {
-				link.classList.remove(cls);
-			}
+		if (cls !== null && cls.startsWith("scl-")) {
+			link.classList.remove(cls);
 		}
 	}
 
-	// 3. UNROLLED INLINE-STYLE CLEANING
-	// Hardkodet lineært for 0% iterator-overhead (Beskytter V8-inlining).
 	const style = link.style;
 	if (style.length > 0) {
-		style.removeProperty("--scl-color");
-		style.removeProperty("--scl-bg");
-		style.removeProperty("--scl-icon-before");
-		style.removeProperty("--scl-icon-after");
-		style.removeProperty("font-weight");
-		style.removeProperty("font-style");
-		style.removeProperty("text-decoration");
+		const cssText: string = style.cssText;
+		if (cssText.includes("--scl-") || cssText.includes("font-") || cssText.includes("text-decoration")) {
+			style.removeProperty("--scl-color");
+			style.removeProperty("--scl-bg");
+			style.removeProperty("--scl-icon-before");
+			style.removeProperty("--scl-icon-after");
+			style.removeProperty("font-weight");
+			style.removeProperty("font-style");
+			style.removeProperty("text-decoration");
+		}
 	}
 }
 
@@ -51,10 +52,12 @@ export function extractTagTokensFromElement(el: HTMLElement): string[] {
 	const tokensLen = rawTokens.length;
 	if (tokensLen <= 1) return rawTokens;
 
+	REUSABLE_TAG_TOKEN_SET.clear();
 	const uniqueTokens: string[] = [];
 	for (let i = 0; i < tokensLen; i++) {
 		const token = rawTokens[i];
-		if (token && uniqueTokens.indexOf(token) === -1) {
+		if (token && !REUSABLE_TAG_TOKEN_SET.has(token)) {
+			REUSABLE_TAG_TOKEN_SET.add(token);
 			uniqueTokens.push(token);
 		}
 	}

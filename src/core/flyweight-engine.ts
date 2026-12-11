@@ -3,7 +3,7 @@
 import { App, getLinkpath, TFile } from "obsidian";
 import ResuperchargedLinks from "./main";
 import { fetchTargetAttributesCached } from "../metadata/metadata-extractor";
-import { compileSelectors, resolveRuleResolution } from "../engine/selector-compiler";
+import { resolveRuleResolution, RuleResolution } from "../engine/selector-compiler";
 import { cleanAttributeKey, extractCleanLinkPath } from "../utils/shared-utils";
 import { populatePresentationPool, PreAllocatedPresentation, resolveVirtualPreviewResolution } from "../engine/flyweight-style-pool";
 import { CSSLink } from "../types/css-link";
@@ -18,7 +18,40 @@ export interface FlyweightResponse {
 		readonly fontWeight: string;
 		readonly iconBefore: string;
 		readonly iconAfter: string;
+		readonly lucideBeforeClass: string;
+		readonly lucideAfterClass: string;
 		readonly decorations: readonly string[];
+	};
+}
+
+const EMPTY_CLASSES: string[] = [];
+const EMPTY_DECORATIONS: readonly string[] = [];
+const EMPTY_STYLES: FlyweightResponse["styles"] = {
+	color: "",
+	backgroundColor: "",
+	fontWeight: "",
+	iconBefore: "",
+	iconAfter: "",
+	lucideBeforeClass: "",
+	lucideAfterClass: "",
+	decorations: EMPTY_DECORATIONS
+};
+
+export function buildFlyweightResponse(resolution: RuleResolution, signature: string): FlyweightResponse {
+	return {
+		hasMatch: resolution.hasMatch,
+		signature,
+		classes: resolution.classes,
+		styles: {
+			color: resolution.style.color,
+			backgroundColor: resolution.style.backgroundColor,
+			fontWeight: resolution.style.fontWeight !== "normal" ? resolution.style.fontWeight : "",
+			iconBefore: resolution.iconBefore,
+			iconAfter: resolution.iconAfter,
+			lucideBeforeClass: resolution.iconBefore.length > 0 ? resolution.lucideBeforeClass : "",
+			lucideAfterClass: resolution.iconAfter.length > 0 ? resolution.lucideAfterClass : "",
+			decorations: resolution.style.decorations
+		}
 	};
 }
 
@@ -33,6 +66,9 @@ export class FlyweightEngine {
 	public activePresentationAttributesSet: Set<string> = new Set();
 
 	public activeHyphenatedKeysArray: string[] = [];
+
+	public isDarkMode: boolean = false;
+
 	private readonly reusableTagProps: Record<string, string> = Object.create(null) as Record<string, string>;
 
 	public ruleRegistry: Map<number, { 
@@ -50,7 +86,12 @@ export class FlyweightEngine {
 		this.app = app;
 		this.plugin = plugin;
 
+		this.syncThemeMode();
 		this.compileActiveAttributes();
+	}
+
+	public syncThemeMode(): void {
+		this.isDarkMode = document.body.hasClass("theme-dark");
 	}
 
 	/**
@@ -140,11 +181,8 @@ export class FlyweightEngine {
 	}
 
 	public rebuildRuleEngine(): void {
-		this.plugin.cacheManager.bumpRuleConfigVersion();
 		this.compileActiveAttributes();
-		const compiled = compileSelectors(this.plugin.settings?.selectors ?? []);
-		this.plugin.cacheManager.compiledRules = compiled;
-		this.plugin.cacheManager.compiledTagRules = compiled.filter((r) => r.type === "tag");
+		this.plugin.cacheManager.bumpRuleConfigVersion();
 	}
 
 	/**
@@ -158,7 +196,7 @@ export class FlyweightEngine {
 		includeTagMatchClasses = true
 	): FlyweightResponse {
 		const ruleVersion: number = this.plugin.cacheManager.getRuleConfigVersion();
-		const isDark: boolean = document.body.classList.contains("theme-dark");
+		const isDark = document.body.hasClass("theme-dark");
 
 		const resolution = resolveRuleResolution({
 			compiledRules: this.plugin.cacheManager.compiledRules,
@@ -167,27 +205,14 @@ export class FlyweightEngine {
 			includeTagMatchClasses,
 			visibleText: visibleText
 		});
-
-		const targetSignature: string = `${ruleVersion}|${resolution.matchedFlyweightIds.join(",")}|${dest.path}`;
-
-		return {
-			hasMatch: resolution.hasMatch,
-			signature: targetSignature,
-			classes: resolution.classes,
-			styles: {
-				color: resolution.style.color,
-				backgroundColor: resolution.style.backgroundColor,
-				fontWeight: resolution.style.fontWeight !== "normal" ? resolution.style.fontWeight : "",
-				iconBefore: resolution.iconBefore,
-				iconAfter: resolution.iconAfter,
-				decorations: resolution.style.decorations
-			}
-		};
+		
+		const targetSignature: string = `${ruleVersion}|${resolution.matchedFlyweightIdsSignature}|${dest.path}`;
+		return buildFlyweightResponse(resolution, targetSignature);
 	}
 
 	public getTagResolution(rawTag: string, visibleText: string): FlyweightResponse {
 		const ruleVersion: number = this.plugin.cacheManager.getRuleConfigVersion();
-		const isDark: boolean = document.body.classList.contains("theme-dark");
+		const isDark = document.body.hasClass("theme-dark");
 
 		const cleanTag = rawTag.startsWith("#") ? rawTag : `#${rawTag}`;
 		this.reusableTagProps["tags"] = cleanTag;
@@ -200,24 +225,13 @@ export class FlyweightEngine {
 			visibleText
 		});
 
-		return {
-			hasMatch: resolution.hasMatch,
-			signature: `tag|${ruleVersion}|${isDark ? "dark" : "light"}|${resolution.matchedFlyweightIds.join(",")}|${cleanTag}`,
-			classes: resolution.classes,
-			styles: {
-				color: resolution.style.color,
-				backgroundColor: resolution.style.backgroundColor,
-				fontWeight: resolution.style.fontWeight !== "normal" ? resolution.style.fontWeight : "",
-				iconBefore: resolution.iconBefore,
-				iconAfter: resolution.iconAfter,
-				decorations: resolution.style.decorations
-			}
-		};
+		const tagSignature: string = `tag|${ruleVersion}|${isDark ? "dark" : "light"}|${resolution.matchedFlyweightIdsSignature}|${cleanTag}`;
+		return buildFlyweightResponse(resolution, tagSignature);
 	}
 
 	public getResolution(pathOrFile: string | TFile, visibleText: string): FlyweightResponse {
 		const ruleVersion: number = this.plugin.cacheManager.getRuleConfigVersion();
-		const isDark: boolean = document.body.classList.contains("theme-dark");
+		const isDark = document.body.hasClass("theme-dark");
 
 		// 1. FAST PATH: Hvis visningslaget allerede har sendt oss en ferdig TFile
 		if (pathOrFile instanceof TFile) {
@@ -232,8 +246,8 @@ export class FlyweightEngine {
 			return { 
 				hasMatch: false, 
 				signature: `v${ruleVersion}||empty`, 
-				classes: [""],
-				styles: { color: "", backgroundColor: "", fontWeight: "", iconBefore: "", iconAfter: "", decorations: [] }
+				classes: EMPTY_CLASSES,
+				styles: EMPTY_STYLES
 			};
 		}
 
@@ -247,8 +261,8 @@ export class FlyweightEngine {
 			return { 
 				hasMatch: false, 
 				signature: `v${ruleVersion}||${cleanPath}`, 
-				classes: [""],
-				styles: { color: "", backgroundColor: "", fontWeight: "", iconBefore: "", iconAfter: "", decorations: [] }
+				classes: EMPTY_CLASSES,
+				styles: EMPTY_STYLES
 			};
 		}
 

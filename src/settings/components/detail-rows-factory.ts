@@ -1,8 +1,9 @@
-import { Setting, SettingDefinitionItem, App } from "obsidian";
+import { Setting, SettingDefinitionItem, App, AbstractInputSuggest, TextComponent, getIconIds, setIcon, getIcon } from "obsidian";
 import { CSSLink } from "../../types/css-link";
 import { buildUnifiedColorRow, clearColorHistory } from "./color-row-factory";
 import ResuperchargedLinks from "../../core/main";
 import { DROPDOWN_OPTIONS, COLOR_ROW_CONFIGS } from "../settings-constants";
+import { classifyIconToken } from "../../utils/shared-utils";
 
 type MyGroupItems = SettingDefinitionItem | { render: (setting: Setting) => void };
 
@@ -11,11 +12,107 @@ export interface ISCLSettingTab {
 	plugin: ResuperchargedLinks;
 	app: App;
 	activeEditIndex: number | null;
+	shouldFocusValueField: boolean;
 	setControlValue(key: string, value: unknown, silent?: boolean): void | Promise<void>;
 	update(): void;
 	containerEl: HTMLElement;
 	compilePaneStyles(): void; 
 	_generateSnippet(): void; 
+}
+
+/**
+ * Autocomplete-forslag for Lucide-ikoner med live SVG-forhåndsvisning i nedtrekkslisten.
+ */
+class LucideIconSuggest extends AbstractInputSuggest<string> {
+	private readonly inputEl: HTMLInputElement;
+	private readonly onSelectCallback: (value: string) => void;
+
+	constructor(app: App, textComponent: TextComponent, onSelectCallback: (value: string) => void) {
+		super(app, textComponent.inputEl);
+		this.inputEl = textComponent.inputEl;
+		this.onSelectCallback = onSelectCallback;
+	}
+
+	public getSuggestions(query: string): string[] {
+		const cleanQuery: string = query.trim().toLowerCase();
+		if (cleanQuery.length === 0) return [];
+
+		const allIcons: string[] = getIconIds();
+		const matches: string[] = [];
+		const total: number = allIcons.length;
+
+		for (let i = 0; i < total; i++) {
+			const iconId: string = allIcons[i] ?? "";
+			if (iconId.length > 0 && iconId.toLowerCase().includes(cleanQuery)) {
+				matches.push(iconId);
+				if (matches.length >= 25) break; // Begrens til 25 for høy ytelse
+			}
+		}
+		return matches;
+	}
+
+	public renderSuggestion(iconId: string, el: HTMLElement): void {
+		el.addClass("scl-icon-suggestion-item");
+		const previewSpan: HTMLSpanElement = el.createSpan({ cls: "scl-icon-suggestion-preview" });
+		setIcon(previewSpan, iconId);
+		el.createSpan({ text: iconId, cls: "scl-icon-suggestion-label" });
+	}
+
+	public selectSuggestion(iconId: string): void {
+		this.inputEl.value = iconId;
+		this.onSelectCallback(iconId);
+		this.close();
+	}
+}
+
+/**
+ * Oppdaterer live forhåndsvisningsboksen ved siden av ikon-tekstfeltet.
+ */
+function updateIconPreviewBox(previewEl: HTMLElement, rawValue: string): void {
+	previewEl.empty();
+	previewEl.removeClass("is-valid-lucide", "is-emoji-or-text", "is-invalid-icon");
+
+	const trimmed: string = rawValue.trim();
+	const kind = classifyIconToken(trimmed);
+
+	if (kind === "none") {
+		previewEl.setAttr("aria-label", "No icon");
+		return;
+	}
+
+	if (kind === "lucide") {
+		setIcon(previewEl, trimmed);
+		previewEl.addClass("is-valid-lucide");
+		previewEl.setAttr("aria-label", `Lucide icon: ${trimmed}`);
+		return;
+	}
+
+	if (kind === "emoji-or-text") {
+		previewEl.setText(trimmed);
+		previewEl.addClass("is-emoji-or-text");
+		previewEl.setAttr("aria-label", "Custom character / emoji");
+		return;
+	}
+
+	// Ugyldig Lucide-navn
+	setIcon(previewEl, "help-circle");
+	previewEl.addClass("is-invalid-icon");
+	previewEl.setAttr("aria-label", "Unknown Lucide icon name");
+}
+
+/**
+ * Bygger beskrivelse med klikkbar hurtiglenke til Lucide-biblioteket.
+ */
+function buildIconRowDescription(prefixText: string): DocumentFragment {
+	const frag: DocumentFragment = document.createDocumentFragment();
+	frag.appendText(`${prefixText} `);
+	const link: HTMLAnchorElement = document.createElement("a");
+	link.href = "https://lucide.dev";
+	link.textContent = "Browse Lucide icons";
+	link.target = "_blank";
+	link.rel = "noopener noreferrer";
+	frag.appendChild(link);
+	return frag;
 }
 
 function createDetailRow(
@@ -100,28 +197,81 @@ export function getRuleDetailItems(
 	})();
 
 	rows.push(createDetailRow("scl-detail-row scl-row-value", "Value to match", "Trigger keyword.", (setting) => {
-		setting.addText((t) => t
-			.setPlaceholder(placeholderValue)
-			.setValue(selector.value || "")
-			.onChange(async (v: string) => { 
-				await applySilent("value", v);
-			})
-		);
+		setting.addText((t) => {
+			t.setPlaceholder(placeholderValue)
+				.setValue(selector.value || "")
+				.onChange(async (v: string) => { 
+					await applySilent("value", v);
+				});
+
+			if (tab.shouldFocusValueField) {
+				tab.shouldFocusValueField = false;
+				window.requestAnimationFrame((): void => {
+					t.inputEl.focus();
+					// Plasser markøren helt på slutten av teksten du nettopp skrev inn (eller marker hvis default)
+					const len: number = t.inputEl.value.length;
+					if (t.inputEl.value === "new-tag") {
+						t.inputEl.select();
+					} else {
+						t.inputEl.setSelectionRange(len, len);
+					}
+				});
+			}
+		});
 	}));
+
 
 	// 4. Prepend Icon Row
-	rows.push(createDetailRow("scl-detail-row scl-row-iconbefore", "Prepend Icon", "Icon to inject before link text.", (setting) => {
-		setting.addText((t) => t.setValue(selector.iconBefore || "").onChange(async (v) => { 
-			await applySilent("iconBefore", v);
-		}));
-	}));
+	rows.push({
+		render: (setting: Setting): void => {
+			setting.settingEl.className = "setting-item scl-detail-row scl-row-iconbefore";
+			setting.setName("Prepend Icon").setDesc(buildIconRowDescription("Lucide name or emoji before link."));
+
+			const previewBox: HTMLSpanElement = setting.controlEl.createSpan({ cls: "scl-icon-live-preview" });
+			const initialBefore: string = selector.iconBefore ?? "";
+			updateIconPreviewBox(previewBox, initialBefore);
+
+			setting.addText((t: TextComponent): void => {
+				t.setPlaceholder("star / ⭐")
+					.setValue(initialBefore)
+					.onChange(async (v: string): Promise<void> => {
+						updateIconPreviewBox(previewBox, v);
+						await applySilent("iconBefore", v);
+					});
+
+				new LucideIconSuggest(tab.app, t, (selectedIcon: string): void => {
+					updateIconPreviewBox(previewBox, selectedIcon);
+					void applySilent("iconBefore", selectedIcon);
+				});
+			});
+		}
+	});
 
 	// 5. Append Icon Row
-	rows.push(createDetailRow("scl-detail-row scl-row-iconafter", "Append Icon", "Icon to inject after link text.", (setting) => {
-		setting.addText((t) => t.setValue(selector.iconAfter || "").onChange(async (v) => { 
-			await applySilent("iconAfter", v);
-		}));
-	}));
+	rows.push({
+		render: (setting: Setting): void => {
+			setting.settingEl.className = "setting-item scl-detail-row scl-row-iconafter";
+			setting.setName("Append Icon").setDesc(buildIconRowDescription("Lucide name or emoji after link."));
+
+			const previewBox: HTMLSpanElement = setting.controlEl.createSpan({ cls: "scl-icon-live-preview" });
+			const initialAfter: string = selector.iconAfter ?? "";
+			updateIconPreviewBox(previewBox, initialAfter);
+
+			setting.addText((t: TextComponent): void => {
+				t.setPlaceholder("arrow-up-right / 🔗")
+					.setValue(initialAfter)
+					.onChange(async (v: string): Promise<void> => {
+						updateIconPreviewBox(previewBox, v);
+						await applySilent("iconAfter", v);
+					});
+
+				new LucideIconSuggest(tab.app, t, (selectedIcon: string): void => {
+					updateIconPreviewBox(previewBox, selectedIcon);
+					void applySilent("iconAfter", selectedIcon);
+				});
+			});
+		}
+	});
 
 	// 6. Font Weight Row (Dropdowns are safe to refresh silently)
 	rows.push(createDetailRow("scl-detail-row scl-row-weight", "Font Weight", "Choose font weight.", (setting) => {

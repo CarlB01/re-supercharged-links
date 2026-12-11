@@ -5,7 +5,7 @@ import { getRuleDetailItems } from "./components/detail-rows-factory";
 import { renderRuleSentence } from "./components/rule-renderer";
 import { moveRule } from "./components/rule-order-engine";
 import { cleanRuleValue, cleanSearchQuery, isPureAlphanumeric, parseControlValueKey } from "../utils/shared-utils";
-import { compileSelectors, sanitizeRule } from "../engine/selector-compiler";
+import { sanitizeRule } from "../engine/selector-compiler";
 import { purgeAndResetAllTabHeaders, updateVisibleLinks } from "../rendering/workspace-renderer";
 import ResuperchargedLinks from "../core/main";
 import { EDITABLE_PROPERTIES } from "./settings-constants";
@@ -21,7 +21,7 @@ export default class SCLSettingTab extends PluginSettingTab {
 	private styleCompileScheduled = false;
 
 	public activeEditIndex: number | null = null;
-	private paneStyleEl: HTMLStyleElement | null = null;
+	public shouldFocusValueField = false;
 
 	constructor(app: App, plugin: ResuperchargedLinks) {
 		super(app, plugin);
@@ -69,7 +69,7 @@ export default class SCLSettingTab extends PluginSettingTab {
 			if (!isNaN(targetIdx)) {
 				const selectors: CSSLink[] = this.plugin.settings.selectors ?? [];
 				const selector: CSSLink | null = selectors[targetIdx] ?? null;
-				if (selector !== null && prop.length > 0 && EDITABLE_PROPERTIES.includes(prop)) {
+				if (selector !== null && prop.length > 0 && EDITABLE_PROPERTIES.has(prop)) {
 					const ruleProxy = selector as unknown as Record<string, unknown>;
 					return ruleProxy[prop] ?? null;
 				}
@@ -95,71 +95,157 @@ export default class SCLSettingTab extends PluginSettingTab {
 	override getSettingDefinitions(): SettingDefinitionItem[] {
 		const definitions: SettingDefinitionItem[] = [];
 		const selectors: CSSLink[] = this.plugin.settings.selectors ?? [];
+
+		// 🔒 FOKUSERT DETALJMODUS: Bruker Obsidians native .setting-page-titlebar for tilbake-navigasjon
+		if (this.activeEditIndex !== null) {
+			const activeSelector: CSSLink | null = selectors[this.activeEditIndex] ?? null;
+
+			if (activeSelector !== null) {
+				const editIndex: number = this.activeEditIndex;
+				const detailGroupItems: MyGroupItems[] = [
+					{
+						render: (setting: Setting): void => {
+							setting.settingEl.className = "setting-page-titlebar";
+							setting.settingEl.empty();
+
+							const backBtn: HTMLDivElement = setting.settingEl.createDiv({
+								cls: "clickable-icon setting-page-back-button",
+								attr: { "aria-label": "Back to rules" }
+							});
+							setIcon(backBtn, "chevron-left");
+
+							this.plugin.registerDomEvent(backBtn, "click", (): void => {
+								clearColorHistory();
+								this.activeEditIndex = null;
+								this.refreshUI();
+							});
+
+							setting.settingEl.createDiv({
+								cls: "setting-page-title",
+								text: "Edit Style Rule"
+							});
+						}
+					},
+					{
+						render: (setting: Setting): void => this.renderRuleRow(setting, activeSelector, editIndex, selectors, true)
+					},
+					...(getRuleDetailItems(this, activeSelector, editIndex, selectors) as MyGroupItems[])
+				];
+
+				definitions.push({
+					type: "group",
+					items: detailGroupItems as unknown as SettingGroupItem<string>[]
+				});
+
+				return definitions;
+			}
+
+			this.activeEditIndex = null;
+		}
+
+		// 📋 OVERSIKTSMODUS: Søk, opprett og liste over alle regler
 		const filteredSelectors: CSSLink[] = this.getFilteredSelectors(selectors);
 		const existingRuleItems: MyGroupItems[] = [];
 
 		filteredSelectors.forEach((selector: CSSLink): void => {
 			const index: number = selectors.indexOf(selector);
-			const isEditing: boolean = this.activeEditIndex === index;
-			existingRuleItems.push({ render: (setting: Setting) => this.renderRuleRow(setting, selector, index, selectors, isEditing) });
-			
-			if (isEditing) {
-				const detailItems: unknown = getRuleDetailItems(this, selector, index, selectors);
-				existingRuleItems.push(...(detailItems as MyGroupItems[]));
-			}
+			existingRuleItems.push({
+				render: (setting: Setting): void => this.renderRuleRow(setting, selector, index, selectors, false)
+			});
 		});
+
+		let createBtnEl: HTMLButtonElement | null = null;
+
+		const findExactTagMatches = (rawQuery: string): number[] => {
+			const trimmed: string = rawQuery.trim().replace(/^#/, "").toLowerCase();
+			if (trimmed.length === 0) return [];
+
+			const matchedIndices: number[] = [];
+			const total: number = selectors.length;
+			for (let i = 0; i < total; i++) {
+				const s: CSSLink | null = selectors[i] ?? null;
+				if (s !== null && s.type === "tag" && cleanRuleValue(s.value) === trimmed) {
+					matchedIndices.push(i);
+				}
+			}
+			return matchedIndices;
+		};
+
+		const syncCreateButtonState = (rawQuery: string): void => {
+			if (createBtnEl === null) return;
+			const trimmed: string = rawQuery.trim().replace(/^#/, "");
+			const exactTagMatches: number[] = findExactTagMatches(rawQuery);
+
+			createBtnEl.empty();
+
+			if (exactTagMatches.length === 1) {
+				setIcon(createBtnEl, "chevron-right");
+				createBtnEl.setAttr("aria-label", `Go to existing rule "#${trimmed}"`);
+				createBtnEl.addClass("mod-cta");
+				return;
+			}
+
+			setIcon(createBtnEl, "plus");
+			if (trimmed.length > 0 && exactTagMatches.length === 0) {
+				createBtnEl.setAttr("aria-label", `Create new tag rule "#${trimmed}"`);
+				createBtnEl.addClass("mod-cta");
+			} else {
+				createBtnEl.setAttr("aria-label", "Create new style rule");
+				createBtnEl.removeClass("mod-cta");
+			}
+		};
+
+		const executePrimaryAction = (): void => {
+			const exactTagMatches: number[] = findExactTagMatches(this.rulesSearchQuery);
+			if (exactTagMatches.length === 1) {
+				const targetIndex: number | undefined = exactTagMatches[0];
+				if (targetIndex !== undefined) {
+					clearColorHistory();
+					this.activeEditIndex = targetIndex;
+					this.refreshUI();
+					return;
+				}
+			}
+			this.createNewRule(this.rulesSearchQuery);
+		};
 
 		const ruleItems: MyGroupItems[] = [
 			{
 				render: (setting: Setting): void => {
-					setting.setName("Search").setDesc("Filter style rules.").settingEl.addClass("scl-search-row");
+					setting.setName("Search or create").setDesc("Filter rules, jump to an existing tag, or create a new one.").settingEl.addClass("scl-search-row");
 					setting.addSearch((cb): void => { 
-						cb.setPlaceholder("Search style rules...")
+						cb.setPlaceholder("Search or type tag...")
 							.setValue(this.rulesSearchQuery)
 							.onChange((value: string | null): void => { 
 								this.rulesSearchQuery = value ?? ""; 
+								syncCreateButtonState(this.rulesSearchQuery);
 								this.refreshUI(); 
-							}); 
+							});
+
+						this.plugin.registerDomEvent(cb.inputEl, "keydown", (e: KeyboardEvent): void => {
+							if (e.key === "Enter") {
+								const trimmed: string = this.rulesSearchQuery.trim().replace(/^#/, "");
+								if (trimmed.length > 0) {
+									e.preventDefault();
+									executePrimaryAction();
+								}
+							}
+						});
+					});
+
+					setting.addButton((btn): void => {
+						createBtnEl = btn.buttonEl;
+						btn.onClick((): void => {
+							executePrimaryAction();
+						});
+						syncCreateButtonState(this.rulesSearchQuery);
 					});
 				}
 			},
-			...(existingRuleItems.length > 0 ? existingRuleItems : [{ name: "No matching rules", desc: "Try another search term." }])
+			...(existingRuleItems.length > 0 ? existingRuleItems : [{ name: "No matching rules", desc: "Click + or press Enter to add this as a new tag rule." }])
 		];
 
 		definitions.push({ type: "group", heading: "Link Styling Rules", items: ruleItems as unknown as SettingGroupItem<string>[] });
-		
-		definitions.push({
-			type: "group",
-			heading: "NEW rules",
-			items: [{
-				name: "Create a new style rule",
-				desc: "Add a new template selector with preconfigured colors.",
-				render: (setting: Setting): void => {
-					setting.addButton((btn): void => { 
-						btn.setButtonText("Create").onClick((): void => {
-							const newSelector: CSSLink = new CSSLink();
-							newSelector.type = "tag";
-							newSelector.value = "new-tag";
-							const generatedColors = this.generateUniqueColors();
-							newSelector.lightColor = generatedColors.light;
-							newSelector.darkColor = generatedColors.dark;
-							newSelector.lightBgColor = "transparent";
-							newSelector.darkBgColor = "transparent";
-							
-							this.rulesSearchQuery = "";
-							
-							selectors.push(newSelector);
-							this.plugin.flyweightEngine.rebuildRuleEngine();
-							void this.plugin.saveSettings();
-							void this._generateSnippet();
-							
-							this.activeEditIndex = selectors.length - 1;
-							this.refreshUI();
-						}); 
-					});
-				}
-			}]
-		});
 
 		definitions.push({
 			type: "group",
@@ -242,8 +328,8 @@ export default class SCLSettingTab extends PluginSettingTab {
 			const badgeContainer = rowEl.querySelector(".scl-badge-container");
 			if (badgeContainer instanceof HTMLElement) {
 				badgeContainer.empty();
-				createColorCapsule(badgeContainer, rule.lightBgColor ?? "transparent", rule.lightColor ?? "", "Light mode", "var(--text-normal)");
-				createColorCapsule(badgeContainer, rule.darkBgColor ?? "transparent", rule.darkColor ?? "", "Dark mode", "var(--text-muted)");
+				createColorCapsule(badgeContainer, rule.lightBgColor ?? "transparent", rule.lightColor ?? "", "Light mode", "var(--link-color)");
+				createColorCapsule(badgeContainer, rule.darkBgColor ?? "transparent", rule.darkColor ?? "", "Dark mode", "var(--link-color)");
 			}
 		}
 	}
@@ -265,9 +351,21 @@ export default class SCLSettingTab extends PluginSettingTab {
 
 			clearColorHistory();
 
-			// Hvis raden allerede var åpen, lukkes den. Hvis ikke, åpnes den nøyaktig riktige raden.
 			this.activeEditIndex = this.activeEditIndex === actualIndex ? null : actualIndex;
 			this.refreshUI();
+		});
+
+		this.plugin.registerDomEvent(this.containerEl, "keydown", (e: KeyboardEvent): void => {
+			if (e.key === "Escape" && this.activeEditIndex !== null) {
+				const activeTag: string = document.activeElement?.tagName ?? "";
+				if (activeTag === "INPUT" || activeTag === "SELECT") return;
+
+				e.preventDefault();
+				e.stopPropagation();
+				clearColorHistory();
+				this.activeEditIndex = null;
+				this.refreshUI();
+			}
 		});
 	}
 
@@ -312,8 +410,8 @@ export default class SCLSettingTab extends PluginSettingTab {
 
 	private renderRuleBadges(setting: Setting, selector: CSSLink): void {
 		const badgeContainer: HTMLElement = setting.controlEl.createSpan({ cls: "scl-badge-container" });
-		createColorCapsule(badgeContainer, selector.lightBgColor ?? "transparent", selector.lightColor ?? "", "Light mode", "var(--text-normal)");
-		createColorCapsule(badgeContainer, selector.darkBgColor ?? "transparent", selector.darkColor ?? "", "Dark mode", "var(--text-muted)");
+		createColorCapsule(badgeContainer, selector.lightBgColor ?? "transparent", selector.lightColor ?? "", "Light mode", "var(--link-color)");
+		createColorCapsule(badgeContainer, selector.darkBgColor ?? "transparent", selector.darkColor ?? "", "Dark mode", "var(--link-color)");
 	}
 
 	private renderReorderGrip(setting: Setting, index: number, selectors: CSSLink[]): void {
@@ -424,6 +522,32 @@ export default class SCLSettingTab extends PluginSettingTab {
 		return { light: hslToHex(hue, 65, 35), dark: hslToHex(hue, 80, 75) };
 	}
 
+	private createNewRule(initialValue: string): void {
+		const selectors: CSSLink[] = this.plugin.settings.selectors ?? [];
+		const cleanVal: string = initialValue.trim().replace(/^#/, "");
+
+		const newSelector: CSSLink = new CSSLink();
+		newSelector.type = "tag";
+		newSelector.value = cleanVal.length > 0 ? cleanVal : "new-tag";
+
+		const generatedColors = this.generateUniqueColors();
+		newSelector.lightColor = generatedColors.light;
+		newSelector.darkColor = generatedColors.dark;
+		newSelector.lightBgColor = "transparent";
+		newSelector.darkBgColor = "transparent";
+
+		this.rulesSearchQuery = "";
+
+		selectors.push(newSelector);
+		this.plugin.flyweightEngine.rebuildRuleEngine();
+		void this.plugin.saveSettings();
+		void this._generateSnippet();
+
+		this.activeEditIndex = selectors.length - 1;
+		this.shouldFocusValueField = true;
+		this.refreshUI();
+	}
+
 	private handleSearchQuery(value: unknown): void { this.rulesSearchQuery = String(value ?? ""); this.refreshUI(); }
 
 	private handleRuleFieldUpdate(key: string, value: unknown): void {
@@ -435,7 +559,7 @@ export default class SCLSettingTab extends PluginSettingTab {
 		const selectors: CSSLink[] = this.plugin.settings.selectors ?? [];
 		const selector: CSSLink | null = selectors[targetIdx] ?? null;
 
-		if (selector !== null && prop.length > 0 && EDITABLE_PROPERTIES.includes(prop)) {
+		if (selector !== null && prop.length > 0 && EDITABLE_PROPERTIES.has(prop)) {
 			const ruleProxy: Record<string, unknown> = selector as unknown as Record<string, unknown>;
 
 			let cleanValue: unknown = value === undefined || value === null ? "" : value;
@@ -472,8 +596,7 @@ export default class SCLSettingTab extends PluginSettingTab {
 	 */
 	private async applyRuleMutationRefresh(silent: boolean): Promise<void> {
 		this.plugin.flyweightEngine.rebuildRuleEngine();
-		this.plugin.cacheManager.compiledRules = compileSelectors(this.plugin.settings.selectors ?? []);
-
+	
 		if (silent) {
 			this.debouncedSaveSettings();
 		} else {
