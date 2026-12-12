@@ -1,4 +1,4 @@
-import { Setting, SettingDefinitionItem, App, AbstractInputSuggest, TextComponent, getIconIds, setIcon, getIcon } from "obsidian";
+import { Setting, SettingDefinitionItem, App, AbstractInputSuggest, TextComponent, getIconIds, setIcon } from "obsidian";
 import { CSSLink } from "../../types/css-link";
 import { buildUnifiedColorRow, clearColorHistory } from "./color-row-factory";
 import ResuperchargedLinks from "../../core/main";
@@ -6,7 +6,6 @@ import { DROPDOWN_OPTIONS, COLOR_ROW_CONFIGS } from "../settings-constants";
 import { classifyIconToken } from "../../utils/shared-utils";
 
 type MyGroupItems = SettingDefinitionItem | { render: (setting: Setting) => void };
-
 
 export interface ISCLSettingTab {
 	plugin: ResuperchargedLinks;
@@ -106,12 +105,14 @@ function updateIconPreviewBox(previewEl: HTMLElement, rawValue: string): void {
 function buildIconRowDescription(prefixText: string): DocumentFragment {
 	const frag: DocumentFragment = document.createDocumentFragment();
 	frag.appendText(`${prefixText} `);
-	const link: HTMLAnchorElement = document.createElement("a");
-	link.href = "https://lucide.dev";
-	link.textContent = "Browse Lucide icons";
-	link.target = "_blank";
-	link.rel = "noopener noreferrer";
-	frag.appendChild(link);
+	frag.createEl("a", {
+			text: "Browse Lucide icons",
+			href: "https://lucide.dev",
+			attr: {
+				target: "_blank",
+				rel: "noopener noreferrer"
+			}
+		});
 	return frag;
 }
 

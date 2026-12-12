@@ -1,7 +1,7 @@
 // src/engine/selector-compiler.ts
 
 import { CSSLink } from "../types/css-link";
-import { classifyIconToken, cleanAttributeKey, cleanRuleValue, hasTagToken, IconClassification, normalizeCachePath, parseSpaceSeparatedTokens } from "../utils/shared-utils";
+import { classifyIconToken, cleanAttributeKey, cleanRuleValue, hasTagToken, IconClassification, normalizeCachePath } from "../utils/shared-utils";
 
 export type CompiledRuleType = "tag" | "path" | "attribute";
 export type DecorationToken = "italic" | "underline" | "line-through";

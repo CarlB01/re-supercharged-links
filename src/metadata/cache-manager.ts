@@ -22,7 +22,7 @@ export class AttributeCacheManager {
 	private readonly pathIndex: Map<string, Set<string>> = new Map();
 	private readonly lucideBeforeClassCache: Map<string, string | null> = new Map();
 	private readonly lucideAfterClassCache: Map<string, string | null> = new Map();
-	private lucideStyleSheetEl: HTMLStyleElement | null = null;
+	private lucideStyleSheet: CSSStyleSheet | null = null;
 
 	// Pre-sized capacities preventing dynamic V8 memory recycling during long sessions
 	private readonly ATTR_CACHE_TTL_MS: number = 10 * 60 * 1000; // 10 minutes
@@ -53,9 +53,11 @@ export class AttributeCacheManager {
 
 		this.lucideBeforeClassCache.clear();
 		this.lucideAfterClassCache.clear();
-		if (this.lucideStyleSheetEl !== null) {
-			this.lucideStyleSheetEl.remove();
-			this.lucideStyleSheetEl = null;
+		if (this.lucideStyleSheet !== null) {
+			document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+				(sheet: CSSStyleSheet): boolean => sheet !== this.lucideStyleSheet
+			);
+			this.lucideStyleSheet = null;
 		}
 	}
 
@@ -271,17 +273,14 @@ export class AttributeCacheManager {
 			.replace(/"/g, "%22");
 		const dataUri: string = `url("data:image/svg+xml;utf8,${encodedSvg}")`;
 
-		if (this.lucideStyleSheetEl === null) {
-			this.lucideStyleSheetEl = document.getElementById("scl-lucide-icons-sheet") as HTMLStyleElement | null;
-			if (this.lucideStyleSheetEl === null) {
-				this.lucideStyleSheetEl = document.createElement("style");
-				this.lucideStyleSheetEl.id = "scl-lucide-icons-sheet";
-				document.head.appendChild(this.lucideStyleSheetEl);
-			}
+		if (this.lucideStyleSheet === null) {
+			this.lucideStyleSheet = new CSSStyleSheet();
+			document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.lucideStyleSheet];
 		}
 
-		this.lucideStyleSheetEl.appendChild(
-			document.createTextNode(`.${safeClass}{${cssVar}:${dataUri};}\n`)
+		this.lucideStyleSheet.insertRule(
+			`.${safeClass}{${cssVar}:${dataUri};}`,
+			this.lucideStyleSheet.cssRules.length
 		);
 
 		targetCache.set(resolvedName, safeClass);

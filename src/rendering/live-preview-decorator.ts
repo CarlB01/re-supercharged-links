@@ -260,7 +260,8 @@ export class LivePreviewDecorator {
 		skipIconBefore = false, 
 		skipIconAfter = false,
 		isFirst = false,
-		isLast = false  
+		isLast = false,
+		isClosed = false  
 	): Decoration {
 		if (!this.plugin.flyweightEngine) {
 			return Decoration.mark({});
@@ -280,7 +281,8 @@ export class LivePreviewDecorator {
 			skipIconBefore,
 			skipIconAfter,
 			isFirst,
-			isLast
+			isLast,
+			isClosed
 		);
 	}
 
@@ -304,7 +306,8 @@ export class LivePreviewDecorator {
 		skipIconBefore = false,
 		skipIconAfter = false,
 		isFirst = false,
-		isLast = false
+		isLast = false,
+		isClosed = false
 	): Decoration {
 		if (!resolution.hasMatch) {
 			return Decoration.mark({});
@@ -336,6 +339,7 @@ export class LivePreviewDecorator {
 
 		if (isFirst) activeClasses.push("scl-first");
 		if (isLast) activeClasses.push("scl-last");
+		if (isClosed) activeClasses.push("scl-link-closed");
 
 		return Decoration.mark({
 			attributes,
@@ -471,7 +475,7 @@ export class LivePreviewDecorator {
 							
 							if (!isLinkOpen) {
 								// Lukket kapsel: Full pakke (både prepend og append natively)
-								const closedDeco: Decoration = this.generateFlyweightDecoration(targetFile, specificTokenLabel, false, false, isFirst, isLast);
+								const closedDeco: Decoration = this.generateFlyweightDecoration(targetFile, specificTokenLabel, false, false, isFirst, isLast, true);
 								this.decorateRangeOnce(state, sibling.from, sibling.to, closedDeco);
 							} else {
 								// Åpen modus (Alias-teksten): Vis prepend, slukk append-ikonet i midten!
@@ -592,7 +596,8 @@ export class LivePreviewDecorator {
 							shouldSkipBefore,
 							shouldSkipAfter,
 							isFirst,
-							isLast
+							isLast,
+							!isLinkOpenUnderCursor
 						);
 						this.decorateRangeOnce(state, sibling.from, sibling.to, pathDeco);
 					}
@@ -612,7 +617,8 @@ export class LivePreviewDecorator {
 							shouldSkipBefore,
 							shouldSkipAfter,
 							isFirst,
-							isLast
+							isLast,
+							!isLinkOpenUnderCursor
 						);
 						this.decorateRangeOnce(state, sibling.from, sibling.to, aliasDeco);
 					}

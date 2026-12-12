@@ -1,7 +1,7 @@
 // src/rendering/workspace-renderer.ts
 
 import { App, getLinkpath, MarkdownPostProcessorContext, MarkdownView, TFile, WorkspaceLeaf } from "obsidian";
-import { applyPoolToLinkElement, applyStylesAndAttributesToLink, clearExtraDOMAttributes, tagChipStyles } from "./dom-writer";
+import { applyPoolToLinkElement, clearExtraDOMAttributes, tagChipStyles } from "./dom-writer";
 import { extractCleanLinkPath, extractWikiLinkFromLine, forceStyleUpdateEffect, normalizeCachePath, normalizePathForQueue } from "../utils/shared-utils";
 import { AttrCache, fetchTargetAttributesCached } from "../metadata/metadata-extractor";
 import { getAsMarkdownView, getMetadataPaneElement, getTabHeaderElement } from "../metadata/obsidian-framework-bridge";
