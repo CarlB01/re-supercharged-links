@@ -83,8 +83,10 @@ export function populatePresentationPool(
 
 	if (s.iconBefore.length > 0 && !skipIconBefore) {
 		if (s.lucideBeforeClass.length > 0) {
+			const varName: string = `--scl-li-${s.lucideBeforeClass.slice(8)}`;
 			pool.classes[pool.classesCount++] = "scl-lucide-before";
-			pool.classes[pool.classesCount++] = s.lucideBeforeClass;
+			pool.styleKeys[pool.stylesCount] = "--scl-lucide-before";
+			pool.styleValues[pool.stylesCount++] = `var(${varName})`;
 		} else {
 			pool.classes[pool.classesCount++] = "scl-with-before";
 			pool.styleKeys[pool.stylesCount] = "--scl-icon-before";
@@ -94,8 +96,10 @@ export function populatePresentationPool(
 
 	if (s.iconAfter.length > 0 && !skipIconAfter) {
 		if (s.lucideAfterClass.length > 0) {
+			const varName: string = `--scl-li-${s.lucideAfterClass.slice(8)}`;
 			pool.classes[pool.classesCount++] = "scl-lucide-after";
-			pool.classes[pool.classesCount++] = s.lucideAfterClass;
+			pool.styleKeys[pool.stylesCount] = "--scl-lucide-after";
+			pool.styleValues[pool.stylesCount++] = `var(${varName})`;
 		} else {
 			pool.classes[pool.classesCount++] = "scl-with-after";
 			pool.styleKeys[pool.stylesCount] = "--scl-icon-after";

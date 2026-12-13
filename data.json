@@ -93,7 +93,6 @@
       "value": "hun",
       "lightColor": "#6f1f93",
       "darkColor": "#f28cb8",
-      "iconAfter": "🀄️",
       "lightBgColor": "#e0d23e",
       "_flyweightIdLight": 15,
       "_flyweightIdDark": 16,
@@ -237,11 +236,13 @@
     },
     {
       "type": "tag",
-      "value": "new-tag",
+      "value": "him",
       "lightColor": "#1f9370",
       "darkColor": "#8cf2d4",
       "_flyweightIdLight": 45,
-      "_flyweightIdDark": 46
+      "_flyweightIdDark": 46,
+      "iconBefore": "lucide-arrow-big-left",
+      "iconAfter": "lucide-settings"
     }
   ],
   "scl_value_10": "haha",

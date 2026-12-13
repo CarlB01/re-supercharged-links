@@ -182,35 +182,38 @@ body.is-focused .mod-active .workspace-tab-header-container .workspace-tab-heade
 /* Understrek i CM6 ved hover på åpen lenke (matcher Obsidians hover-farge på teksten) */
 .cm-line .scl-with-before:not(.scl-link-closed):hover::before,
 .cm-line .scl-with-after:not(.scl-link-closed):hover::after {
+  color: var(--link-color-hover, currentColor);
   text-decoration: var(--link-decoration-hover, underline);
-  text-decoration-color: var(--link-color-hover, currentColor);
 }
 
-/* Lucide SVG-maskering */
+/* Lucide SVG-maskering (WebKit/iOS & Chromium-kompatibel) */
 .scl-lucide-before::before,
 .scl-lucide-after::after {
-  content: var(--scl-no-break, "\2060");
-  display: inline;
-  padding-left: 0.9em; /* Gir bredde uten inline-block! */
+  content: "";
+  display: inline-block;
+  width: 0.88em;
+  height: 0.88em;
+  vertical-align: -0.12em;
   background-color: currentColor;
-  -webkit-mask-size: 0.88em 0.88em;
-  mask-size: 0.88em 0.88em;
+  -webkit-mask-size: contain;
+  mask-size: contain;
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
-  -webkit-mask-position: left center;
-  mask-position: left center;
+  -webkit-mask-position: center;
+  mask-position: center;
+  flex-shrink: 0;
 }
 
 .scl-lucide-before::before {
+  margin-right: 0.12em;
   -webkit-mask-image: var(--scl-lucide-before);
   mask-image: var(--scl-lucide-before);
 }
 
 .scl-lucide-after::after {
+  margin-left: 0.12em;
   -webkit-mask-image: var(--scl-lucide-after);
   mask-image: var(--scl-lucide-after);
-  -webkit-mask-position: right center;
-  mask-position: right center;
 }
 
 /* Lim fast åpnings- og lukkeklammer ([[ og ]]) til første/siste ord i CM6 når lenken er åpen */
@@ -332,6 +335,34 @@ a.tag.scl-tag-chip.scl-has-border {
    ========================================================================= */
 
 .vertical-tab-content-container {
+  .setting-item.scl-back-row,
+  body.is-phone & .setting-item.scl-back-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75em;
+
+    .setting-item-info {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .setting-item-control {
+      flex: 0 0 auto;
+      width: auto;
+      margin-top: 0;
+      padding-left: 0;
+    }
+
+    button {
+      width: auto;
+      min-width: 0;
+      max-width: none;
+      flex: 0 0 auto;
+    }
+  }
+
   .setting-item.scl-search-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -350,7 +381,9 @@ a.tag.scl-tag-chip.scl-has-border {
       display: flex;
       align-items: center;
       justify-content: flex-end;
+      gap: 0.5em;
       width: auto;
+      min-width: 0;
       margin-top: 0;
       padding-left: 0;
     }
@@ -358,11 +391,49 @@ a.tag.scl-tag-chip.scl-has-border {
     .search-input-container {
       width: 11em;
       max-width: 100%;
+      flex: 1 1 auto;
     }
 
     input[type="search"] {
       width: 100%;
       font-size: inherit;
+    }
+
+    button {
+      width: 2.25em;
+      min-width: 2.25em;
+      max-width: 2.25em;
+      height: 2.25em;
+      padding: 0;
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+  }
+
+  /* På iPhone (.is-phone): Legg søkefelt + pluss-knapp i full bredde under beskrivelsen */
+  body.is-phone & .setting-item.scl-search-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5em;
+
+    .setting-item-control {
+      width: 100%;
+      justify-content: space-between;
+    }
+
+    .search-input-container {
+      width: auto;
+      flex: 1 1 auto;
+    }
+
+    button {
+      width: 2.5em;
+      min-width: 2.5em;
+      max-width: 2.5em;
+      height: 2.5em;
     }
   }
 

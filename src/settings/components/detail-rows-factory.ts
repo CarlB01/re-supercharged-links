@@ -7,6 +7,8 @@ import { classifyIconToken } from "../../utils/shared-utils";
 
 type MyGroupItems = SettingDefinitionItem | { render: (setting: Setting) => void };
 
+const ICON_PLACEHOLDER = "(lucide-)icon";
+
 export interface ISCLSettingTab {
 	plugin: ResuperchargedLinks;
 	app: App;
@@ -99,13 +101,10 @@ function updateIconPreviewBox(previewEl: HTMLElement, rawValue: string): void {
 	previewEl.setAttr("aria-label", "Unknown Lucide icon name");
 }
 
-/**
- * Bygger beskrivelse med klikkbar hurtiglenke til Lucide-biblioteket.
- */
 function buildIconRowDescription(prefixText: string): DocumentFragment {
-	const frag: DocumentFragment = document.createDocumentFragment();
-	frag.appendText(`${prefixText} `);
-	frag.createEl("a", {
+	return createFragment((frag: DocumentFragment): void => {
+		frag.appendText(`${prefixText} `);
+		frag.createEl("a", {
 			text: "Browse Lucide icons",
 			href: "https://lucide.dev",
 			attr: {
@@ -113,7 +112,7 @@ function buildIconRowDescription(prefixText: string): DocumentFragment {
 				rel: "noopener noreferrer"
 			}
 		});
-	return frag;
+	});
 }
 
 function createDetailRow(
@@ -233,7 +232,7 @@ export function getRuleDetailItems(
 			updateIconPreviewBox(previewBox, initialBefore);
 
 			setting.addText((t: TextComponent): void => {
-				t.setPlaceholder("star / ⭐")
+				t.setPlaceholder(ICON_PLACEHOLDER)
 					.setValue(initialBefore)
 					.onChange(async (v: string): Promise<void> => {
 						updateIconPreviewBox(previewBox, v);
@@ -259,7 +258,7 @@ export function getRuleDetailItems(
 			updateIconPreviewBox(previewBox, initialAfter);
 
 			setting.addText((t: TextComponent): void => {
-				t.setPlaceholder("arrow-up-right / 🔗")
+				t.setPlaceholder(ICON_PLACEHOLDER)
 					.setValue(initialAfter)
 					.onChange(async (v: string): Promise<void> => {
 						updateIconPreviewBox(previewBox, v);

@@ -22,7 +22,7 @@ export class AttributeCacheManager {
 	private readonly pathIndex: Map<string, Set<string>> = new Map();
 	private readonly lucideBeforeClassCache: Map<string, string | null> = new Map();
 	private readonly lucideAfterClassCache: Map<string, string | null> = new Map();
-	private lucideStyleSheet: CSSStyleSheet | null = null;
+	private readonly registeredLucideVars: Map<string, string> = new Map();
 
 	// Pre-sized capacities preventing dynamic V8 memory recycling during long sessions
 	private readonly ATTR_CACHE_TTL_MS: number = 10 * 60 * 1000; // 10 minutes
@@ -53,12 +53,10 @@ export class AttributeCacheManager {
 
 		this.lucideBeforeClassCache.clear();
 		this.lucideAfterClassCache.clear();
-		if (this.lucideStyleSheet !== null) {
-			document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-				(sheet: CSSStyleSheet): boolean => sheet !== this.lucideStyleSheet
-			);
-			this.lucideStyleSheet = null;
+		for (const cssVar of this.registeredLucideVars.keys()) {
+			document.body.style.removeProperty(cssVar);
 		}
+		this.registeredLucideVars.clear();
 	}
 
 	public triggerScheduleRefresh(): void {
@@ -265,27 +263,33 @@ export class AttributeCacheManager {
 
 		const safeName: string = resolvedName.replace(/[^a-zA-Z0-9_-]/g, "-");
 		const safeClass: string = position === "before" ? `scl-lib-${safeName}` : `scl-lia-${safeName}`;
-		const cssVar: string = position === "before" ? "--scl-lucide-before" : "--scl-lucide-after";
+		const cssVar: string = `--scl-li-${safeName}`;
 
-		const rawSvg: string = svgEl.outerHTML;
-		const encodedSvg: string = encodeURIComponent(rawSvg)
-			.replace(/'/g, "%27")
-			.replace(/"/g, "%22");
-		const dataUri: string = `url("data:image/svg+xml;utf8,${encodedSvg}")`;
+		if (!this.registeredLucideVars.has(cssVar)) {
+			let rawSvg: string = svgEl.outerHTML;
+			if (!rawSvg.includes("xmlns=")) {
+				rawSvg = rawSvg.replace("<svg", '<svg xmlns="http://w3.org"');
+			}
 
-		if (this.lucideStyleSheet === null) {
-			this.lucideStyleSheet = new CSSStyleSheet();
-			document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.lucideStyleSheet];
+			const encodedSvg: string = encodeURIComponent(rawSvg)
+				.replace(/'/g, "%27")
+				.replace(/"/g, "%22");
+			const dataUri: string = `url("data:image/svg+xml;utf8,${encodedSvg}")`;
+
+			document.body.style.setProperty(cssVar, dataUri);
+			this.registeredLucideVars.set(cssVar, dataUri);
 		}
-
-		this.lucideStyleSheet.insertRule(
-			`.${safeClass}{${cssVar}:${dataUri};}`,
-			this.lucideStyleSheet.cssRules.length
-		);
 
 		targetCache.set(resolvedName, safeClass);
 		targetCache.set(iconName, safeClass);
 		return safeClass;
+	}
+
+	public syncLucideVarsToDocument(targetDoc: Document): void {
+		if (!targetDoc.body) return;
+		for (const [cssVar, dataUri] of this.registeredLucideVars) {
+			targetDoc.body.style.setProperty(cssVar, dataUri);
+		}
 	}
 
 	public flushPendingRefresh(): void {

@@ -25,6 +25,8 @@ export function clearExtraDOMAttributes(link: HTMLElement, plugin: Resupercharge
 			style.removeProperty("--scl-bg");
 			style.removeProperty("--scl-icon-before");
 			style.removeProperty("--scl-icon-after");
+			style.removeProperty("--scl-lucide-before");
+			style.removeProperty("--scl-lucide-after");
 			style.removeProperty("font-weight");
 			style.removeProperty("font-style");
 			style.removeProperty("text-decoration");

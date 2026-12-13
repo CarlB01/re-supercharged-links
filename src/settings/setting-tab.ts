@@ -96,7 +96,7 @@ export default class SCLSettingTab extends PluginSettingTab {
 		const definitions: SettingDefinitionItem[] = [];
 		const selectors: CSSLink[] = this.plugin.settings.selectors ?? [];
 
-		// 🔒 FOKUSERT DETALJMODUS: Bruker Obsidians native .setting-page-titlebar for tilbake-navigasjon
+		// 🔒 FOKUSERT DETALJMODUS: Tydelig "← All rules"-knapp som ikke kolliderer med iOS-toppmenyens "<"
 		if (this.activeEditIndex !== null) {
 			const activeSelector: CSSLink | null = selectors[this.activeEditIndex] ?? null;
 
@@ -105,24 +105,16 @@ export default class SCLSettingTab extends PluginSettingTab {
 				const detailGroupItems: MyGroupItems[] = [
 					{
 						render: (setting: Setting): void => {
-							setting.settingEl.className = "setting-page-titlebar";
-							setting.settingEl.empty();
-
-							const backBtn: HTMLDivElement = setting.settingEl.createDiv({
-								cls: "clickable-icon setting-page-back-button",
-								attr: { "aria-label": "Back to rules" }
-							});
-							setIcon(backBtn, "chevron-left");
-
-							this.plugin.registerDomEvent(backBtn, "click", (): void => {
-								clearColorHistory();
-								this.activeEditIndex = null;
-								this.refreshUI();
-							});
-
-							setting.settingEl.createDiv({
-								cls: "setting-page-title",
-								text: "Edit Style Rule"
+							setting.settingEl.className = "setting-item scl-back-row";
+							setting.setName("Edit style rule").setDesc("Changes are saved and applied automatically.");
+							setting.addButton((btn): void => {
+								btn.setIcon("arrow-left")
+									.setTooltip("Back to all rules")
+									.onClick((): void => {
+										clearColorHistory();
+										this.activeEditIndex = null;
+										this.refreshUI();
+									});
 							});
 						}
 					},
@@ -355,18 +347,42 @@ export default class SCLSettingTab extends PluginSettingTab {
 			this.refreshUI();
 		});
 
-		this.plugin.registerDomEvent(this.containerEl, "keydown", (e: KeyboardEvent): void => {
-			if (e.key === "Escape" && this.activeEditIndex !== null) {
-				const activeTag: string = document.activeElement?.tagName ?? "";
-				if (activeTag === "INPUT" || activeTag === "SELECT") return;
+		this.plugin.registerDomEvent(window, "keydown", (e: KeyboardEvent): void => {
+			if (e.key !== "Escape" || !this.containerEl.isShown()) return;
+			if (document.querySelector(".suggestion-container") !== null) return;
 
+			// Trinn 1: Lukk detaljvisning, og flytt fokus tilbake til søkefeltet hvis det har tekst
+			if (this.activeEditIndex !== null) {
 				e.preventDefault();
 				e.stopPropagation();
+				e.stopImmediatePropagation();
 				clearColorHistory();
 				this.activeEditIndex = null;
 				this.refreshUI();
+
+				if (this.rulesSearchQuery.length > 0) {
+					window.requestAnimationFrame((): void => {
+						const searchInput = this.containerEl.querySelector<HTMLInputElement>('.scl-search-row input[type="search"]');
+						if (searchInput !== null) {
+							searchInput.focus();
+							const len: number = searchInput.value.length;
+							searchInput.setSelectionRange(len, len);
+						}
+					});
+				}
+				return;
 			}
-		});
+
+			// Trinn 2: Tøm aktivt søkefelt og vis hele regelsamlingen
+			if (this.rulesSearchQuery.length > 0) {
+				e.preventDefault();
+				e.stopPropagation();
+				e.stopImmediatePropagation();
+				this.rulesSearchQuery = "";
+				this.refreshUI();
+			}
+		}, true);
+
 	}
 
 	public _generateSnippet(): void {

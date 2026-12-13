@@ -31,6 +31,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 	plugin.registerEvent(app.workspace.on("window-open", (win: WorkspaceWindow, windowObj: Window) => {
 		const targetDoc: Document | null = win.doc ?? windowObj.document ?? null;
 		if (targetDoc !== null) {
+			plugin.cacheManager.syncLucideVarsToDocument(targetDoc);
 			initModalObservers(plugin, targetDoc);
 		}
 	}));
