@@ -21,8 +21,6 @@ Links are styled consistently across almost every surface in Obsidian, including
 
 * **Editors & Views:** Live Preview styling of wiki- or markdown-style links (via CodeMirror 6 ViewPlugins) and Reading View, with synchronized baselines and underline behavior across open, closed, and hover states.
 
-<img src="media/editing.png" alt="Live Preview editing" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;"> <img src="media/pills.png" alt="Tag pills and borders" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;">
-
 * **Built-in Lucide Icons & Emojis:** Prepend or append any native Obsidian Lucide icon (e.g., `star`, `folder-open`, `calendar-clock`) or emoji/character. Lucide icons automatically inherit link colors, hover states, and Light/Dark themes—with zero external dependencies.
 
 <img src="media/lucide-icons.png" alt="Lucide icons and link borders" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
@@ -37,7 +35,9 @@ Links are styled consistently across almost every surface in Obsidian, including
 
 * **Enhanced Tab Headers & Navigation:** Instant styling on workspace tab headers (including background and deferred tabs on startup), File Explorer, Bookmarks, Starred, Search results, Backlinks, Outgoing Links, and Recent Files.
 * **Popups & Switchers:** Instant styling in Quick Switcher (`Cmd/Ctrl + O`), `[[` link suggestion modals, and frontmatter property pills.
-* **Future-Proof Third-Party Integrations:** Automatic fallback view discovery dynamically styles links inside third-party community plugins alongside out-of-the-box support for Obsidian Bases, Breadcrumbs, Notebook Navigator, and [myBrain](https://github.com).
+* **Future-Proof Third-Party Integrations:** Automatic fallback view discovery dynamically styles links inside third-party community plugins alongside out-of-the-box support for Obsidian Bases, Breadcrumbs, Notebook Navigator, Checklist and [related-view](https://github.com/CarlB01/related-view).
+
+<img src="media/tabs.png" alt="Built-in Folder Notes in File Explorer" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
 
 ---
 
@@ -58,12 +58,16 @@ Links are styled consistently across almost every surface in Obsidian, including
 
 ## 🎛️ Streamlined Settings & Rule Editor
 
+<img src="media/settings-search.png" alt="Unified search and quick-create toolbar" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
+
 * **Unified Search & Quick-Create Toolbar:** Filter rules or type a new tag name and press `Enter` (or click **`+`**) to immediately create and open the rule. If an exact tag rule already exists, the button switches to **`>`** to jump straight to it and prevent duplicates.
 * **Live Lucide Icon Autocomplete:** Interactive icon suggestions with live SVG previews, a real-time validation preview box, and a quick link to browse the Lucide library.
 * **Distraction-Free Master–Detail View:** Clicking a rule opens a focused editor (with step-by-step `Escape` key reversal back to your filtered search or full list), keeping large rulesets clutter-free on both desktop and mobile.
 
-<img src="media/settings-search.png" alt="Unified search and quick-create toolbar" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;"> <img src="media/details.png" alt="Focused rule detail editor" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
-<img src="media/details2.png" alt="Lucide autocomplete and color pickers" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
+<img src="media/details2.png" alt="Wasp dark theme filter rules and create" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
+
+
+ <img src="media/details.png" alt="Focused rule detail editor" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
 
 ---
 
@@ -87,11 +91,14 @@ Built-in diagnostic commands (`Print styling performance telemetry report`) meas
 
 ```text
 📊 Re-Supercharged Links Perf Report:
-• Total Nodes Evaluated: 35,263
-• O(1) Barrier Skip Rate: 44.1% (15,555 exits)
-• Internal Cache Hit Rate: 96.4% (19,008 / 19,708)
-• Frame Time (Avg / Max): 1.90ms / 2.70ms
-• DOM Batches Flushed: 4 (Avg: 156 nodes, Last: 71)
+• Total Nodes Evaluated: 75723
+• O(1) Barrier Skip Rate: 34.3% (25978 exits)
+• Internal Cache Hit Rate: 83.4%
+(41467/49745)
+• Frame Time (Avg / Max): 3.50ms /
+5.40ms
+• DOM Batches Flushed: 5 (Avg: 208
+nodes, Last: 88)
 ```
 
 ---

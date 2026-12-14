@@ -38,7 +38,7 @@
       "type": "tag",
       "value": "kalender",
       "iconBefore": "📅",
-      "lightColor": "#e00f00",
+      "lightColor": "#bd0d00",
       "darkColor": "#f46767",
       "lightBgColor": "#fdeded",
       "darkBgColor": "#fdcece",
@@ -46,7 +46,7 @@
     },
     {
       "type": "attribute",
-      "name": "tilhører",
+      "name": "belongs to",
       "value": "abc",
       "iconBefore": "👏🏻",
       "lightColor": "#760b93",
@@ -179,24 +179,34 @@
       "type": "tag",
       "value": "ha",
       "lightColor": "#1f8f93",
-      "darkColor": "#8ceff2"
+      "darkColor": "#8ceff2",
+      "iconBefore": "lucide-bar-chart",
+      "darkBgColor": "#9f5b5b",
+      "fontWeight": "bold",
+      "fontStyle": "italic"
     },
     {
-      "type": "tag",
-      "value": "hds",
+      "type": "path",
+      "value": "project 2",
       "lightColor": "#bc3434",
       "darkColor": "#3271b3",
       "iconBefore": "lucide-stars",
-      "lightBgColor": "#bfe274",
+      "lightBgColor": "#dde8c5",
       "darkBgColor": "#96a013"
     },
     {
       "type": "tag",
-      "value": "him",
-      "lightColor": "#1f9370",
-      "darkColor": "#8cf2d4",
-      "iconBefore": "lucide-arrow-big-left",
-      "iconAfter": "lucide-settings"
+      "value": "todo",
+      "iconBefore": "💡",
+      "lightColor": "#93611f",
+      "darkColor": "#f2c68c"
+    },
+    {
+      "type": "tag",
+      "value": "plan",
+      "iconBefore": "lucide-book-check",
+      "lightColor": "#1f6193",
+      "darkColor": "#8cc6f2"
     }
   ]
 }
