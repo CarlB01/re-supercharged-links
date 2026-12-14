@@ -129,12 +129,6 @@ Benchmark Snapshot (Large Vault Stress Test)
 * **Conceptual Foundation:** Inspired by the original [Supercharged Links](https://github.com) community plugin.
 * **License:** Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
 
-
-## 🤝 Acknowledgments & Development Note
-
-* **Conceptual Foundation:** Inspired by the original [Supercharged Links](https://github.com) community plugin.
-* **License:** Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
-
 This plugin started as a mission to bring the beloved Supercharged Links workflow up to modern Obsidian standards—and quickly turned into a deep rabbit hole of V8 optimization, CodeMirror 6 internals, and multi-window DOM archaeology.
 While AI sparring partners helped bounce ideas along the way, every single line of logic, edge case, cache invalidation path, and pop-out window quirk was thoroughly audited, benchmarked, and sweat-tested by hand until the frame times stayed well inside single-millisecond budgets.
 If this plugin keeps your vault fast and looking sharp, please consider leaving a star ⭐!
