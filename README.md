@@ -4,30 +4,40 @@
 [![Release](https://img.shields.io/github/v/release/CarlB01/re-supercharged-links)](https://github.com/CarlB01/re-supercharged-links/releases)
 [![Downloads](https://img.shields.io/github/downloads/CarlB01/re-supercharged-links/total)](https://github.com/CarlB01/re-supercharged-links/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/CarlB01/re-supercharged-links/blob/master/LICENSE)
-[![myBrain Integration](https://img.shields.io/badge/myBrain-Integration-00C853?logo=icloud&logoColor=white)](https://github.com/CarlB01/myBrain)
 [![Stars](https://img.shields.io/github/stars/CarlB01/re-supercharged-links)](https://github.com/CarlB01/re-supercharged-links/stargazers)
 
-**Re-Supercharged Links** is a modern, high-performance Obsidian plugin that dynamically styles internal links across your entire vault based on target note metadata—including **tags**, **folder paths**, **YAML frontmatter properties**, **base views** and **Dataview inline fields**.
 
-Whether you want to color-code project notes, prepend status icons to people and [[tasks]], or highlight specific folders at a glance, Re-Supercharged Links brings visual clarity everywhere your links appear—without slowing down large vaults.
+**Re-Supercharged Links** is a modern, high-performance Obsidian plugin that dynamically styles internal links across your entire vault based on target note metadata—including **tags**, **folder paths**, **YAML frontmatter properties**, **base views**, and **Dataview inline fields**.
+
+Whether you want to color-code project notes, prepend **built-in Lucide icons** or emojis to people and [[tasks]], frame important links with custom borders, or turn matching notes into full **Folder Notes**, Re-Supercharged Links brings visual clarity everywhere your links appear—without slowing down large vaults.
 
 ---
 
 ## ✨ What It Styles
 
-Links are styled consistently across almost every surface in Obsidian, including **pop-out windows**:
+Links are styled consistently across almost every surface in Obsidian, including **pop-out windows** and **mobile (iOS/Android)**:
 
-<img src="media/light.png" alt="light mode" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;"> <img src="media/dark.png" alt="styling details" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;">
+<img src="media/light.png" alt="Light mode styling" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;"> <img src="media/dark.png" alt="Dark mode styling" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;">
 
-* **Editors & Views:** Live Preview styling of wiki- or markdown-style links (via CodeMirror 6 ViewPlugins) and Reading View.
+* **Editors & Views:** Live Preview styling of wiki- or markdown-style links (via CodeMirror 6 ViewPlugins) and Reading View, with synchronized baselines and underline behavior across open, closed, and hover states.
 
-<img src="media/editing.png" alt="styling details" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;"> <img src="media/pills.png" alt="'tag pills'" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;">
+<img src="media/editing.png" alt="Live Preview editing" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;"> <img src="media/pills.png" alt="Tag pills and borders" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;">
 
-* **Navigation & Sidebars:** File Explorer, Bookmarks, Starred, Search results, Backlinks, Outgoing Links, and Recent Files.
-* **Popups & Switchers:** Quick Switcher (`Cmd/Ctrl + O`), `[[` link suggestion modals, and frontmatter property pills.
-* **Tabs & Bases:** Workspace tab headers and Obsidian Bases / database views.
-* **Third-Party Integrations:** Out-of-the-box support for Breadcrumbs, Folder Notes, Notebook Navigator, and [myBrain](https://github.com).
-* **Theme-Aware Rules:** Separate color and background definitions for **Light Mode** and **Dark Mode**, plus font weight, text decorations (italic, underline, strikethrough), borders, and prefix/suffix icons/emojis (with automatic emoji deduplication).
+* **Built-in Lucide Icons & Emojis:** Prepend or append any native Obsidian Lucide icon (e.g., `star`, `folder-open`, `calendar-clock`) or emoji/character. Lucide icons automatically inherit link colors, hover states, and Light/Dark themes—with zero external dependencies.
+
+<img src="media/lucide-icons.png" alt="Lucide icons and link borders" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
+
+* **Custom Borders & Typography:** Separate color and background definitions for **Light Mode** and **Dark Mode**, font weight, text decorations (italic, underline, strikethrough), and optional **link borders** matching your text color (including split-line border continuity in Live Preview).
+* **Built-in Folder Notes Workflow:** Enable **Folder notes** in *Advanced Settings* to give matching notes (`Folder/Folder.md`) a complete, lightweight folder-note experience without needing an extra plugin:
+  * **Style Mirroring:** Parent folders automatically inherit the icon, colors, and styling of their matching note.
+  * **Clean File Explorer:** Duplicate folder-note files are hidden in the file tree while remaining fully searchable everywhere else.
+  * **Click to Open & Create:** Click a folder name to open `Folder/Folder.md` directly (`Cmd/Ctrl + Click` for a new tab), while the collapse arrow folds/unfolds as usual. Hold `Cmd/Ctrl` or `Option/Alt` while clicking a folder without a folder note to create and open it immediately.
+
+<img src="media/folder-notes.png" alt="Built-in Folder Notes in File Explorer" style="max-width: 100%; width: 260px; height: auto; border-radius: 8px;">
+
+* **Enhanced Tab Headers & Navigation:** Instant styling on workspace tab headers (including background and deferred tabs on startup), File Explorer, Bookmarks, Starred, Search results, Backlinks, Outgoing Links, and Recent Files.
+* **Popups & Switchers:** Instant styling in Quick Switcher (`Cmd/Ctrl + O`), `[[` link suggestion modals, and frontmatter property pills.
+* **Future-Proof Third-Party Integrations:** Automatic fallback view discovery dynamically styles links inside third-party community plugins alongside out-of-the-box support for Obsidian Bases, Breadcrumbs, Notebook Navigator, and [myBrain](https://github.com).
 
 ---
 
@@ -46,10 +56,14 @@ Links are styled consistently across almost every surface in Obsidian, including
 
 ---
 
-**Typical Settings Panel**
+## 🎛️ Streamlined Settings & Rule Editor
 
-<img src="media/details.png" alt="styling panel typical display" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
-<img src="media/details2.png" alt="styling details" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
+* **Unified Search & Quick-Create Toolbar:** Filter rules or type a new tag name and press `Enter` (or click **`+`**) to immediately create and open the rule. If an exact tag rule already exists, the button switches to **`>`** to jump straight to it and prevent duplicates.
+* **Live Lucide Icon Autocomplete:** Interactive icon suggestions with live SVG previews, a real-time validation preview box, and a quick link to browse the Lucide library.
+* **Distraction-Free Master–Detail View:** Clicking a rule opens a focused editor (with step-by-step `Escape` key reversal back to your filtered search or full list), keeping large rulesets clutter-free on both desktop and mobile.
+
+<img src="media/settings-search.png" alt="Unified search and quick-create toolbar" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;"> <img src="media/details.png" alt="Focused rule detail editor" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
+<img src="media/details2.png" alt="Lucide autocomplete and color pickers" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
 
 ---
 
@@ -58,36 +72,36 @@ Links are styled consistently across almost every surface in Obsidian, including
 Legacy link-styling plugins often struggle in vaults with tens of thousands of notes due to repeated DOM queries, unthrottled `MutationObserver` loops, and heavy CSS snippet regeneration. **Re-Supercharged Links** was engineered from the ground up with mechanical sympathy for the V8 JavaScript engine and Chromium's rendering pipeline:
 
 ### 1. Flyweight Style Engine & Pre-Allocated Object Pools
-Instead of recalculating CSS rules and allocating fresh arrays/objects for every link in your viewport, rules are atomized into lightweight integer IDs (`_flyweightIdLight` / `_flyweightIdDark`) and pre-compiled into composite classes (`scl-composite-...`). During rendering, presentation payloads reuse a **pre-allocated shared buffer pool**, eliminating garbage-collection spikes while scrolling.
+Rules are atomized into lightweight runtime integer IDs and pre-compiled into composite classes (`scl-composite-...`) and shared CSS variables (`--scl-li-*` on `body`). During rendering, presentation payloads reuse a **pre-allocated shared buffer pool**, eliminating garbage-collection spikes while scrolling.
 
 ### 2. Two-Tier O(1) Caching & Inverted Path Index
 * **DOM Signature Barriers:** Every processed DOM node receives a compact versioned signature (`ruleVersion|matchedIds|targetPath`). If a mutation fires and the signature hasn't changed, the engine exits in **O(1)** time without touching the DOM.
 * **LRU Metadata Cache with Inverted Path Indexing:** Extracted frontmatter, tags, and Dataview properties are flattened into prototype-less (`Object.create(null)`) lookup maps with a 32,768-entry LRU cache. When a file or folder is modified, renamed, or deleted, an inverted path index invalidates *only* the affected entries.
 
-### 3. Single-Channel Mutation Batching & Multi-Window Support
-Workspace mutations are routed through frame-aligned `requestAnimationFrame` batchers pinned to each element's `ownerDocument.defaultView`, ensuring smooth performance across both the main workspace and detached pop-out windows.
+### 3. 1.5ms Time-Slicing & Scoped Observers
+* **Ring-Buffer Frame Budgeting:** Reading Mode post-processing and DOM updates are routed through a circular `DOMMutationBatcher` with lazy `TFile` evaluation capped at a **1.5 ms frame budget**, keeping typing and scrolling smooth at 60/120 Hz.
+* **Scoped Modal & Layout Handling:** Popup observers target only active suggestion/modal containers instead of scanning `document.body`, while attribute caches are preserved across layout changes to eliminate UI flicker.
 
 ### 📊 Real-World Telemetry Snapshot
-Built-in diagnostic commands (`Print styling performance telemetry report`) let you inspect live execution metrics in your own vault. On a stress-test session evaluating over **200,000 DOM nodes**:
+Built-in diagnostic commands (`Print styling performance telemetry report`) measure actual per-cycle node deltas and `performance.now()` execution times—filtering out trivial no-ops so the report reflects real rendering work:
 
 ```text
 📊 Re-Supercharged Links Perf Report:
-• Total Nodes Evaluated: 204,688
-• O(1) Barrier Skip Rate: 32.4% (66,344 exits)
-• Internal Cache Hit Rate: 86.5% (119,718 / 138,344)
-• Frame Time (Avg / Max): 0.80ms / 2.00ms
-• DOM Batches Flushed: 10 (Avg: 71,709 nodes, Last: 187,556)
+• Total Nodes Evaluated: 35,263
+• O(1) Barrier Skip Rate: 44.1% (15,555 exits)
+• Internal Cache Hit Rate: 96.4% (19,008 / 19,708)
+• Frame Time (Avg / Max): 1.90ms / 2.70ms
+• DOM Batches Flushed: 4 (Avg: 156 nodes, Last: 71)
 ```
-
-*(Even when flushing a massive batch of **187,556 nodes**, frame execution stayed at **2.00 ms**—well inside a single 60/120 Hz display frame budget.)*
 
 ---
 
 ## 🛠️ Usage & Commands
 
 1. Open **Settings → Re-Supercharged Links** to define rules matching **Tag**, **Attribute (Frontmatter / Dataview)**, or **Folder Path**.
-2. Customize Light/Dark text colors, background colors, font weights, decorations, and before/after icons.
-3. Use the Command Palette (`Cmd/Ctrl + P`) at any time to inspect performance:
+2. Customize Light/Dark text colors, background colors, borders, font weights, decorations, and Lucide/emoji icons.
+3. Open **Advanced Settings** to toggle **Tag chips (`a.tag`)**, **Folder notes**, or **Dataview inline fields**.
+4. Use the Command Palette (`Cmd/Ctrl + P`) at any time to inspect performance:
    * `Re-Supercharged Links: Print styling performance telemetry report`
    * `Re-Supercharged Links: Reset styling performance telemetry metrics`
 
@@ -98,8 +112,12 @@ Built-in diagnostic commands (`Print styling performance telemetry report`) let 
 * **Conceptual Foundation:** Inspired by the original [Supercharged Links](https://github.com) community plugin.
 * **License:** Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
 
-This plugin started as a mission to bring the beloved *Supercharged Links* workflow up to modern Obsidian standards—and quickly turned into a deep rabbit hole of V8 optimization, CodeMirror 6 internals, and multi-window DOM archaeology.
 
-While AI sparring partners helped bounce ideas along the way, every single line of logic, edge case, cache invalidation path, and pop-out window quirk was thoroughly audited, benchmarked, and sweat-tested by hand until the frame times hit sub-millisecond averages.
+## 🤝 Acknowledgments & Development Note
 
-If this plugin keeps your vault fast and looking sharp, you could perhaps, leave a star⭐.
+* **Conceptual Foundation:** Inspired by the original [Supercharged Links](https://github.com) community plugin.
+* **License:** Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
+
+This plugin started as a mission to bring the beloved Supercharged Links workflow up to modern Obsidian standards—and quickly turned into a deep rabbit hole of V8 optimization, CodeMirror 6 internals, and multi-window DOM archaeology.
+While AI sparring partners helped bounce ideas along the way, every single line of logic, edge case, cache invalidation path, and pop-out window quirk was thoroughly audited, benchmarked, and sweat-tested by hand until the frame times stayed well inside single-millisecond budgets.
+If this plugin keeps your vault fast and looking sharp, please consider leaving a star ⭐!
