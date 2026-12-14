@@ -101,6 +101,16 @@ Built-in diagnostic commands (`Print styling performance telemetry report`) meas
 nodes, Last: 88)
 ```
 
+As per 1.3.4. There are also these "blown-up" numbers including ALL per-cycle-nodes average:
+```text
+Benchmark Snapshot (Large Vault Stress Test)
+
+* **Total Nodes Evaluated:** 47,036
+* **O(1) Barrier Skip Rate:** 44.9% (21,120 zero-write exits)
+* **Internal Metadata Cache Hit Rate:** 93.4%
+* **Main-Thread Frame Time:** **1.19ms** avg / **2.40ms** max (well within 60fps/120fps frame budgets)
+```
+
 ---
 
 ## 🛠️ Usage & Commands
