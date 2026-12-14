@@ -24,19 +24,19 @@ export class DOMMutationBatcher {
 	private readonly BIT_MASK = 65535;
 
 	private readonly elements: (HTMLElement | null)[] = new Array<HTMLElement | null>(65536).fill(null);
-	private readonly payloads: (FlyweightResponse | TFile | null)[] = new Array<FlyweightResponse | TFile | null>(65536).fill(null);
-	
+	private readonly targets: (TFile | null)[] = new Array<TFile | null>(65536).fill(null);
+
 	private head = 0;
 	private tail = 0;
 	private isProcessing = false;
 	private activePlugin: ResuperchargedLinks | null = null;
-	
-	private readonly FRAME_BUDGET_MS = 1.5; 
+
+	private readonly FRAME_BUDGET_MS = 1.5;
 
 	/**
-	 * Tar imot enten en ferdig utregnet FlyweightResponse eller en rå TFile for lat evaluering innenfor 1.5ms-budsjettet.
+	 * Enqueues a target TFile for lazy, atomic evaluation and DOM application within the 1.5ms frame budget.
 	 */
-	public enqueue(element: HTMLElement, payload: FlyweightResponse | TFile, plugin: ResuperchargedLinks): void {
+	public enqueue(element: HTMLElement, targetFile: TFile, plugin: ResuperchargedLinks): void {
 		if (this.activePlugin === null) {
 			this.activePlugin = plugin;
 		}
@@ -44,34 +44,33 @@ export class DOMMutationBatcher {
 		const nextTail = (this.tail + 1) & this.BIT_MASK;
 
 		if (nextTail === this.head) {
-			this.applyPayload(element, payload, plugin);
+			this.applyTarget(element, targetFile, plugin);
 			return;
 		}
 
 		this.elements[this.tail] = element;
-		this.payloads[this.tail] = payload;
+		this.targets[this.tail] = targetFile;
 		this.tail = nextTail;
-		
+
 		if (!this.isProcessing) {
 			this.isProcessing = true;
 			window.requestAnimationFrame(() => this.processBatch());
 		}
 	}
 
-	private applyPayload(element: HTMLElement, payload: FlyweightResponse | TFile, plugin: ResuperchargedLinks): void {
-		if (payload instanceof TFile) {
-			const visibleText: string = (element.textContent || "").trim();
-			const resolution = plugin.flyweightEngine.getResolution(payload, visibleText);
-			if (element.getAttribute("data-scl-signature") === resolution.signature && element.classList.contains("scl-processed")) {
-				return;
+	private applyTarget(element: HTMLElement, targetFile: TFile, plugin: ResuperchargedLinks): void {
+		const visibleText: string = (element.textContent ?? "").trim();
+		const resolution = plugin.flyweightEngine.getResolution(targetFile, visibleText);
+
+		if (element.getAttribute("data-scl-signature") === resolution.signature && element.classList.contains("scl-processed")) {
+			if (plugin.telemetry) {
+				plugin.telemetry.logBarrierSkip();
 			}
-			const presentation = populatePresentationPool(resolution);
-			applyPoolToLinkElement(element, presentation, plugin);
 			return;
 		}
 
-		const presentation = populatePresentationPool(payload);
-		applyPoolToLinkElement(element, presentation, plugin);
+		const presentation = populatePresentationPool(resolution);
+		applyPoolToLinkElement(element, presentation);
 	}
 
 	private processBatch(): void {
@@ -89,14 +88,14 @@ export class DOMMutationBatcher {
 			}
 
 			const element = this.elements[this.head] ?? null;
-			const payload = this.payloads[this.head] ?? null;
-			
-			this.elements[this.head] = null;
-			this.payloads[this.head] = null;
+			const targetFile = this.targets[this.head] ?? null;
 
-			if (element !== null && payload !== null) {
+			this.elements[this.head] = null;
+			this.targets[this.head] = null;
+
+			if (element !== null && targetFile !== null) {
 				if (element.nodeType === 1 && element.isConnected) {
-					this.applyPayload(element, payload, plugin);
+					this.applyTarget(element, targetFile, plugin);
 				}
 			}
 
@@ -110,6 +109,7 @@ export class DOMMutationBatcher {
 		}
 	}
 }
+
 
 const domBatcher = new DOMMutationBatcher();
 
@@ -157,7 +157,7 @@ export function processPopupContextNode(
 	}
 
 	const presentation = populatePresentationPool(resolution);
-	applyPoolToLinkElement(node, presentation, plugin);
+	applyPoolToLinkElement(node, presentation);
 
 	return resolution.hasMatch;
 }
@@ -222,7 +222,7 @@ export function updateDivExtraAttributes(
 	if (isFolderTitle) {
 		if (!plugin.settings.enableFolderNotes) {
 			if (link.classList.contains("scl-processed")) {
-				clearExtraDOMAttributes(link, plugin);
+				clearExtraDOMAttributes(link);
 			}
 			return;
 		}
@@ -262,7 +262,7 @@ export function updateDivExtraAttributes(
 
 	if (dest === null) return;
 
-	// Merk (eller avmerk) barnenotat i filutforskeren som har nøyaktig samme navn som foreldremappen
+	// Mark (or unmark) child note in file explorer whose name matches its parent folder
 	if (!isFolderTitle && parent !== null && parent.classList.contains("nav-file-title")) {
 		const navFileEl: HTMLElement | null = parent.parentElement ?? null;
 		if (navFileEl !== null && navFileEl.classList.contains("nav-file")) {
@@ -275,17 +275,7 @@ export function updateDivExtraAttributes(
 		}
 	}
 
-	const visibleText: string = (link.textContent || "").trim();
-	const resolution = plugin.flyweightEngine.getResolution(dest, visibleText);
-
-	if (link.getAttribute("data-scl-signature") === resolution.signature && link.classList.contains("scl-processed")) {
-		if (plugin.telemetry) {
-			plugin.telemetry.logBarrierSkip();
-		}
-		return;
-	}
-
-	domBatcher.enqueue(link, resolution, plugin);
+	domBatcher.enqueue(link, dest, plugin);
 }
 
 /**
@@ -302,13 +292,13 @@ export function updateElLinks(app: App, plugin: ResuperchargedLinks, el: HTMLEle
 	for (let i = 0; i < linksCount; i++) {
 		const node: Element | null = links[i] ?? null;
 		if (node === null || !node.instanceOf(HTMLElement) || node.nodeType !== 1) continue;
-		
-		const hrefAttr: string | null = node.getAttribute("href");
-		if (hrefAttr === null) continue;
 
-		const parts: string[] = hrefAttr.split("#");
-		const linkHref: string | null = parts[0] ?? null;
-		if (linkHref === null || linkHref.length === 0) continue;
+		const hrefAttr: string | null = node.getAttribute("href");
+		if (hrefAttr === null || hrefAttr.length === 0) continue;
+
+		const hashIdx: number = hrefAttr.indexOf("#");
+		const linkHref: string = hashIdx === -1 ? hrefAttr : hrefAttr.slice(0, hashIdx);
+		if (linkHref.length === 0) continue;
 
 		const dest: TFile | null = app.metadataCache.getFirstLinkpathDest(linkHref, destName) ?? null;
 		if (dest === null) continue;
@@ -456,12 +446,12 @@ export function updateLeafTabHeader(
 		: tabHeader.querySelector<HTMLElement>(`.${tabHeaderClass}`) ?? null;
 	if (titleNode === null) return 0;
 
-	// 1. stop side panels & clear old styles
+	// 1. Stop side panels & clear old styles
 	const viewState = leaf.getViewState();
 	const viewType = viewState?.type ?? leaf.view.getViewType();
 	if (!ALLOWED_TAB_VIEW_TYPES.has(viewType)) {
 		if (titleNode.hasClass("scl-processed")) {
-			clearExtraDOMAttributes(titleNode, plugin);
+			clearExtraDOMAttributes(titleNode);
 		}
 		return 0;
 	}
@@ -494,7 +484,7 @@ export function updateLeafTabHeader(
 }
 
 /**
- * Oppdaterer KUN fanetitler som tilhører en spesifikk fil (0% overhead på resten av UI-et).
+ * Updates ONLY tab headers belonging to a specific file (zero overhead on the rest of the UI).
  */
 export function updateTabHeadersForFile(app: App, plugin: ResuperchargedLinks, targetFile: TFile): void {
 	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
@@ -591,21 +581,16 @@ function updateLeafInternalLinks(
 	return localCount;
 }
 
-function isPathInScope(path: string, scope?: RefreshScope): boolean {
-	if (!scope) return true;
-	const normalizedPath: string = normalizePathForQueue(path);
+function isNormalizedPathInScope(normalizedPath: string, normalizedScope: RefreshScope): boolean {
 	if (normalizedPath.length === 0) return true;
 
-	const paths: Set<string> = scope.paths;
-	const prefixes: Set<string> = scope.prefixes;
+	const paths: Set<string> = normalizedScope.paths;
+	const prefixes: Set<string> = normalizedScope.prefixes;
 
 	if (paths.size === 0 && prefixes.size === 0) return true;
 	if (paths.has(normalizedPath)) return true;
 
-	for (const prefix of prefixes) {
-		const p: string = normalizePathForQueue(prefix);
-		if (p.length === 0) continue;
-
+	for (const p of prefixes) {
 		const normalizedPrefix: string = p.endsWith("/") ? p : `${p}/`;
 		if (normalizedPath === p || normalizedPath.startsWith(normalizedPrefix)) {
 			return true;
@@ -615,17 +600,16 @@ function isPathInScope(path: string, scope?: RefreshScope): boolean {
 }
 
 export function updateVisibleLinks(
-	app: App, 
-	plugin: ResuperchargedLinks, 
+	app: App,
+	plugin: ResuperchargedLinks,
 	scope?: RefreshScope
-): number { 
+): number {
 	let totalNodesStyled = 0;
 	let normalizedScope: RefreshScope | null = null;
 	if (scope !== undefined && scope !== null) {
 		const pathSet = new Set<string>();
 		const prefixSet = new Set<string>();
 
-		// Avoid function scope allocations inside high-frequency sweeps by using linear for...of loops
 		for (const p of scope.paths) {
 			const normalized = normalizePathForQueue(p);
 			if (normalized.length > 0) {
@@ -643,10 +627,8 @@ export function updateVisibleLinks(
 		normalizedScope = { paths: pathSet, prefixes: prefixSet };
 	}
 
-	// Resolve the active fallback file exactly once outside the hot iterator leaf boundaries
 	const cachedActiveFile: TFile | null = app.workspace.getActiveFile() ?? null;
 
-	// Iterate ALL leaves across the entire workspace (including background tabs)
 	app.workspace.iterateAllLeaves((leaf) => {
 		let trueViewFile: TFile | null = null;
 		const viewInstance: unknown = leaf.view;
@@ -657,40 +639,42 @@ export function updateVisibleLinks(
 				trueViewFile = potentialFile;
 			}
 		}
-			
-		// Scrape and style background elements deterministically
+
 		if (
 			normalizedScope === null ||
-			(trueViewFile !== null && isPathInScope(trueViewFile.path, normalizedScope))
+			(trueViewFile !== null && isNormalizedPathInScope(normalizePathForQueue(trueViewFile.path), normalizedScope))
 		) {
 			totalNodesStyled += updateLeafTabHeader(app, plugin, trueViewFile, leaf);
 		}
 
-		// Narrow down to markdown views only for the internal body content and properties panel sweeps
+		// Skip heavy body DOM sweeps for hidden background tabs
+		if (leaf.containerEl.offsetParent === null) return;
+
 		const mdView: MarkdownView | null = getAsMarkdownView(leaf);
 		if (mdView === null) return;
 
-		// Use the single-pass resolved cached file token to permanently eliminate redundant API lookups
 		const activeFileFallback: TFile | null = trueViewFile !== null ? trueViewFile : cachedActiveFile;
-		
 		if (activeFileFallback === null) return;
-		if (normalizedScope !== null && !isPathInScope(activeFileFallback.path, normalizedScope)) return;
+
+		if (
+			normalizedScope !== null &&
+			!isNormalizedPathInScope(normalizePathForQueue(activeFileFallback.path), normalizedScope)
+		) {
+			return;
+		}
 
 		const markdownLeaf = { view: mdView };
-		
-		// Frontmatter panel components belong strictly to the layout file context
+
 		totalNodesStyled += updateLeafPropertiesPane(app, plugin, activeFileFallback, markdownLeaf);
 		tagChipStyles(markdownLeaf.view.containerEl, plugin);
 
-		// Internal links inside the body should still only be swept via DOM if in preview mode,
-		// as CodeMirror 6 handles the active Live Preview editor body natively.
 		if (mdView.getMode() === "preview") {
 			totalNodesStyled += updateLeafInternalLinks(app, plugin, activeFileFallback, markdownLeaf.view.containerEl);
 		}
 	});
 
-	// Oppdater alle registrerte sidepaneler (File Explorer, Backlinks, Search, Checklist osv.)
-	// Nodes med uendret data-scl-signature hoppes over i O(1) uten DOM-skriving.
+	// Update all registered side panels (File Explorer, Backlinks, Search, Checklist, etc.)
+	// Nodes with unchanged data-scl-signature are skipped in O(1) without DOM writes
 	totalNodesStyled += refreshAllRegisteredViews(plugin);
 
 	return totalNodesStyled;
@@ -699,22 +683,19 @@ export function updateVisibleLinks(
 export function purgeAndResetAllTabHeaders(app: App, plugin: ResuperchargedLinks): void {
 	const tabElements = document.querySelectorAll(".workspace-tab-header");
 	const tabCount = tabElements.length;
-	
+
 	for (let i = 0; i < tabCount; i++) {
-		const tabEl = tabElements[i];
+		const tabEl = tabElements[i] ?? null;
 		if (tabEl instanceof HTMLElement) {
-			// Finn den ekte target-noden der stilene faktisk ble brent inn
 			const titleNode = tabEl.classList.contains("workspace-tab-header-inner-title")
 				? tabEl
 				: tabEl.querySelector<HTMLElement>(".workspace-tab-header-inner-title") ?? tabEl;
 
-			// Vask den ekte tittel-noden ren!
-			clearExtraDOMAttributes(titleNode, plugin);			
+			clearExtraDOMAttributes(titleNode);
 			titleNode.classList.remove("scl-processed");
-			
-			// For sikkerhets skyld, vask også selve tabEl i tilfelle eldre regler traff den
+
 			if (titleNode !== tabEl) {
-				clearExtraDOMAttributes(tabEl, plugin);
+				clearExtraDOMAttributes(tabEl);
 				tabEl.classList.remove("scl-processed");
 			}
 		}
@@ -722,36 +703,34 @@ export function purgeAndResetAllTabHeaders(app: App, plugin: ResuperchargedLinks
 }
 
 /**
- * Arkitektonisk trygg re-rendring av CodeMirror-editorene ved stilendringer.
- * Tvinger CM6 til å tegne opp DOM-en på nytt for å fange opp nye CSS-variabler.
+ * Architecturally safe re-rendering of CodeMirror editors on style changes.
+ * Forces CM6 to re-measure the DOM to pick up updated CSS variables.
  */
 export function forceLivePreviewRefresh(app: App): void {
-  app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
-    if (leaf.view instanceof MarkdownView) {
-      const mdView = leaf.view;
-      const editorInstance = mdView.editor;
+	app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
+		if (leaf.view instanceof MarkdownView) {
+			const mdView = leaf.view;
+			const editorInstance = mdView.editor;
 
-      if (editorInstance && typeof editorInstance === "object") {
-        const internalEditor = editorInstance as ObsidianInternalMarkdownEditor;
-        const rawCm = internalEditor.cm;
+			if (editorInstance && typeof editorInstance === "object") {
+				const internalEditor = editorInstance as ObsidianInternalMarkdownEditor;
+				const rawCm = internalEditor.cm;
 
-        if (rawCm && typeof rawCm === "object") {
-          // Finn den faktiske klassen/prototypen fra objektet selv, 
-          // eller fall tilbake til den importerte EditorView.
-          // Dette løser pop-out vindu-problemet uten globals-feil.
-          const CurrentEditorView = (rawCm.constructor as typeof EditorView) || EditorView;
+				if (rawCm && typeof rawCm === "object") {
+					// Resolve actual EditorView constructor from the instance prototype to support pop-out windows
+					const CurrentEditorView = (rawCm.constructor as typeof EditorView) || EditorView;
 
-          if (rawCm instanceof CurrentEditorView) {
-            const cm6View = rawCm;
+					if (rawCm instanceof CurrentEditorView) {
+						const cm6View = rawCm;
 
-            cm6View.dispatch({
-              effects: forceStyleUpdateEffect.of(null)
-            });
-            
-            cm6View.requestMeasure();
-          }
-        }
-      }
-    }
-  });
+						cm6View.dispatch({
+							effects: forceStyleUpdateEffect.of(null)
+						});
+
+						cm6View.requestMeasure();
+					}
+				}
+			}
+		}
+	});
 }

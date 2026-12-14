@@ -73,8 +73,9 @@ export function populatePresentationPool(
 	if (s.fontWeight === "bold") pool.classes[pool.classesCount++] = "scl-weight-bold";
 	if (s.fontWeight === "lighter") pool.classes[pool.classesCount++] = "scl-weight-lighter";
 
-	const decosLen = s.decorations.length;
-	for (let i = 0; i < decosLen; i++) {
+	const decosCount: number = s.decorationsCount;
+
+	for (let i = 0; i < decosCount; i++) {
 		const dec = s.decorations[i];
 		if (dec === "italic") pool.classes[pool.classesCount++] = "scl-style-italic";
 		if (dec === "underline") pool.classes[pool.classesCount++] = "scl-decor-underline";
@@ -107,12 +108,13 @@ export function populatePresentationPool(
 		}
 	}
 
-	const resClassesLen = resolution.classes.length;
-	const maxCapacity = pool.classes.length; // Sikrer oss mot out-of-bounds (64)
+	const maxCapacity: number = pool.classes.length; // Guard against out-of-bounds (64)
+	const resClassesCount: number = resolution.classesCount;
 	
-	for (let i = 0; i < resClassesLen; i++) {
-		const cls = resolution.classes[i];
-		if (cls && pool.classesCount < maxCapacity) {
+	for (let i = 0; i < resClassesCount; i++) {
+		if (pool.classesCount >= maxCapacity) break;
+		const cls: string = resolution.classes[i] ?? "";
+		if (cls.length > 0) {
 			pool.classes[pool.classesCount++] = cls;
 		}
 	}

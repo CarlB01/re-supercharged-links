@@ -9,6 +9,43 @@ export type DecorationToken = "italic" | "underline" | "line-through";
 const DECOR_ITALIC = 1;
 const DECOR_UNDERLINE = 2;
 const DECOR_LINE_THROUGH = 4;
+const EMPTY_STRING_LIST: string[] = [];
+const EMPTY_DECORATION_LIST: readonly DecorationToken[] = [];
+
+// Pre-allocated resolution buffers to eliminate GC pressure on hot paths
+const MAX_RESOLUTION_CLASSES = 64;
+const MAX_RESOLUTION_DECORATIONS = 4;
+
+interface MutableRuleResolution {
+	hasMatch: boolean;
+	matchedFlyweightIdsSignature: string;
+	classesCount: number;
+	readonly classes: string[];
+	iconBefore: string;
+	iconAfter: string;
+	lucideBeforeClass: string;
+	lucideAfterClass: string;
+	readonly style: {
+		color: string;
+		backgroundColor: string;
+		fontWeight: "normal" | "lighter" | "bold";
+		decorationsCount: number;
+		readonly decorations: DecorationToken[];
+	};
+}
+
+
+interface ResolveRuleResolutionInput {
+	readonly compiledRules: readonly CompiledRule[];
+	readonly resolvedAttrs: Readonly<Record<string, string>>;
+	readonly isDark: boolean;
+	readonly includeTagMatchClasses: boolean;
+	readonly visibleText?: string;
+	readonly fallbackText?: string;
+	readonly skipIconBefore?: boolean;
+	readonly skipIconAfter?: boolean;
+	readonly skipStyles?: boolean;
+}
 
 export interface CompiledRule {
 	readonly index: number;
@@ -39,7 +76,8 @@ export interface CompiledRule {
 export interface RuleResolution {
 	readonly hasMatch: boolean;
 	readonly matchedFlyweightIdsSignature: string;
-	readonly classes: string[]; 
+	readonly classesCount: number;
+	readonly classes: readonly string[];
 	readonly iconBefore: string;
 	readonly iconAfter: string;
 	readonly lucideBeforeClass: string;
@@ -48,16 +86,33 @@ export interface RuleResolution {
 		readonly color: string;
 		readonly backgroundColor: string;
 		readonly fontWeight: "normal" | "lighter" | "bold";
+		readonly decorationsCount: number;
 		readonly decorations: readonly DecorationToken[];
 	};
 }
 
-const EMPTY_STRING_LIST: string[] = [];
-const EMPTY_DECORATION_LIST: readonly DecorationToken[] = [];
+const SHARED_RULE_RESOLUTION: MutableRuleResolution = {
+	hasMatch: false,
+	matchedFlyweightIdsSignature: "",
+	classesCount: 0,
+	classes: new Array<string>(MAX_RESOLUTION_CLASSES).fill(""),
+	iconBefore: "",
+	iconAfter: "",
+	lucideBeforeClass: "",
+	lucideAfterClass: "",
+	style: {
+		color: "",
+		backgroundColor: "",
+		fontWeight: "normal",
+		decorationsCount: 0,
+		decorations: new Array<DecorationToken>(MAX_RESOLUTION_DECORATIONS).fill("italic")
+	}
+};
 
 const NO_MATCH_RESOLUTION: RuleResolution = {
 	hasMatch: false,
 	matchedFlyweightIdsSignature: "",
+	classesCount: 0,
 	classes: EMPTY_STRING_LIST,
 	iconBefore: "",
 	iconAfter: "",
@@ -67,21 +122,10 @@ const NO_MATCH_RESOLUTION: RuleResolution = {
 		color: "",
 		backgroundColor: "",
 		fontWeight: "normal",
+		decorationsCount: 0,
 		decorations: EMPTY_DECORATION_LIST
 	}
 };
-
-interface ResolveRuleResolutionInput {
-	readonly compiledRules: readonly CompiledRule[];
-	readonly resolvedAttrs: Readonly<Record<string, string>>;
-	readonly isDark: boolean;
-	readonly includeTagMatchClasses: boolean;
-	readonly visibleText?: string;
-	readonly fallbackText?: string;
-	readonly skipIconBefore?: boolean;
-	readonly skipIconAfter?: boolean;
-	readonly skipStyles?: boolean;
-}
 
 export function sanitizeRule(rule: CSSLink): CSSLink {
 	const rawProto: unknown = Object.getPrototypeOf(rule);
@@ -212,19 +256,58 @@ function createMatcher(
 	};
 }
 
+interface MutableRuleResolution {
+	hasMatch: boolean;
+	matchedFlyweightIdsSignature: string;
+	classesCount: number;
+	readonly classes: string[];
+	iconBefore: string;
+	iconAfter: string;
+	lucideBeforeClass: string;
+	lucideAfterClass: string;
+	readonly style: {
+		color: string;
+		backgroundColor: string;
+		fontWeight: "normal" | "lighter" | "bold";
+		decorationsCount: number;
+		readonly decorations: DecorationToken[];
+	};
+}
+
+
+export interface RuleResolution {
+	readonly hasMatch: boolean;
+	readonly matchedFlyweightIdsSignature: string;
+	readonly classesCount: number;
+	readonly classes: readonly string[];
+	readonly iconBefore: string;
+	readonly iconAfter: string;
+	readonly lucideBeforeClass: string;
+	readonly lucideAfterClass: string;
+	readonly style: {
+		readonly color: string;
+		readonly backgroundColor: string;
+		readonly fontWeight: "normal" | "lighter" | "bold";
+		readonly decorationsCount: number;
+		readonly decorations: readonly DecorationToken[];
+	};
+}
+
+
+
 export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleResolution {
 	const compiledRules: readonly CompiledRule[] = input.compiledRules;
 	const resolvedAttrs: Readonly<Record<string, string>> = input.resolvedAttrs;
 	const isDark: boolean = input.isDark;
 	const includeTagMatchClasses: boolean = input.includeTagMatchClasses;
-	
+
 	let hasMatch = false;
 	let matchedIdsSig = "";
 	let compositeClass = "";
 	let color = "";
 	let backgroundColor = "";
 	let fontWeight: "normal" | "lighter" | "bold" = "normal";
-	let decorationBits = 0; 
+	let decorationBits = 0;
 	let iconBefore = "";
 	let iconAfter = "";
 	let iconBeforeKind: IconClassification = "none";
@@ -248,24 +331,24 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 			matchedIdsSig = matchedIdsSig.length === 0 ? `${targetId}` : `${matchedIdsSig},${targetId}`;
 		}
 
-		// 🎨 Siste regel overskriver farge og bakgrunn helt lineært
+		// Last matching rule overwrites color and background linearly
 		const textSelection: string = isDark ? rule.darkColor : rule.lightColor;
 		if (textSelection.length > 0) color = textSelection;
 
 		const bgSelection: string = isDark ? rule.darkBgColor : rule.lightBgColor;
 		if (bgSelection.length > 0 && bgSelection !== "transparent") backgroundColor = bgSelection;
 
-		// 💪 Fet eller tynn overskriver forrige. Normal gjør ingenting.
+		// Bold or lighter overwrites previous; normal preserves existing weight
 		if (rule.fontWeight === "bold" || rule.fontWeight === "lighter") {
 			fontWeight = rule.fontWeight;
 		}
 
-		// 🪄 Tekstpynt akkumuleres stabilt via bitwise OR (|=)
+		// Accumulate text decorations stably via bitwise OR
 		if (rule.fontStyle === "italic") decorationBits |= DECOR_ITALIC;
 		if (rule.fontStyle === "underline") decorationBits |= DECOR_UNDERLINE;
 		if (rule.fontStyle === "line-through") decorationBits |= DECOR_LINE_THROUGH;
 
-		// 🐕 Siste regel erstatter forrige ikon fullstendig
+		// Last matching rule replaces icons completely
 		if (rule.iconBefore.length > 0) {
 			iconBefore = rule.iconBefore;
 			iconBeforeKind = rule.iconBeforeKind;
@@ -283,19 +366,25 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 		return NO_MATCH_RESOLUTION;
 	}
 
-	const decorations: DecorationToken[] = decorationBits === 0 ? (EMPTY_DECORATION_LIST as DecorationToken[]) : [];
+	const pool = SHARED_RULE_RESOLUTION;
+	pool.hasMatch = true;
+	pool.matchedFlyweightIdsSignature = matchedIdsSig;
+
+	// Populate decorations into pre-allocated buffer
+	let decCount = 0;
 	if (decorationBits !== 0) {
-		if ((decorationBits & DECOR_ITALIC) !== 0) decorations.push("italic");
-		if ((decorationBits & DECOR_UNDERLINE) !== 0) decorations.push("underline");
-		if ((decorationBits & DECOR_LINE_THROUGH) !== 0) decorations.push("line-through");
+		if ((decorationBits & DECOR_ITALIC) !== 0) pool.style.decorations[decCount++] = "italic";
+		if ((decorationBits & DECOR_UNDERLINE) !== 0) pool.style.decorations[decCount++] = "underline";
+		if ((decorationBits & DECOR_LINE_THROUGH) !== 0) pool.style.decorations[decCount++] = "line-through";
+	}
+	pool.style.decorationsCount = decCount;
+
+	let clsCount = 0;
+	if (compositeClass.length > 0) {
+		pool.classes[clsCount++] = compositeClass;
 	}
 
-	const classList: string[] = [];
-	if (compositeClass.length > 0) {
-		classList.push(compositeClass);
-	}
-	
-	// Sjekk for emoji-konflikter i lenketeksten (unngå falsk deduplisering på Lucide-navn som "star" i [[star-wars]])
+	// Deduplicate icons against visible text; use UTF-16 surrogate threshold (0xD800) to skip European letters (e.g. Æ, Ø, Å)
 	const targetText: string = (input.visibleText ?? "").trim();
 	const textLen: number = targetText.length;
 
@@ -303,8 +392,9 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 		iconBefore = "";
 		lucideBeforeClass = "";
 	} else if (iconBefore.length > 0 && textLen > 0) {
-		const startsWithNonAscii: boolean = targetText.charCodeAt(0) > 127;
-		const hasBeforeConflict: boolean = (startsWithNonAscii && /^\p{Extended_Pictographic}/u.test(targetText)) ||
+		const firstCode: number = targetText.charCodeAt(0);
+		const isSurrogateOrSymbol: boolean = firstCode >= 0x2600;
+		const hasBeforeConflict: boolean = (isSurrogateOrSymbol && /^\p{Extended_Pictographic}/u.test(targetText)) ||
 			(iconBeforeKind === "emoji-or-text" && targetText.startsWith(iconBefore));
 		if (hasBeforeConflict) {
 			iconBefore = "";
@@ -316,8 +406,9 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 		iconAfter = "";
 		lucideAfterClass = "";
 	} else if (iconAfter.length > 0 && textLen > 0) {
-		const endsWithNonAscii: boolean = targetText.charCodeAt(textLen - 1) > 127;
-		const hasAfterConflict: boolean = (endsWithNonAscii && /\p{Extended_Pictographic}$/u.test(targetText)) ||
+		const lastCode: number = targetText.charCodeAt(textLen - 1);
+		const isSurrogateOrSymbol: boolean = lastCode >= 0x2600;
+		const hasAfterConflict: boolean = (isSurrogateOrSymbol && /\p{Extended_Pictographic}$/u.test(targetText)) ||
 			(iconAfterKind === "emoji-or-text" && targetText.endsWith(iconAfter));
 		if (hasAfterConflict) {
 			iconAfter = "";
@@ -325,15 +416,15 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 		}
 	}
 
-	if (hasBorder) {
-		classList.push("scl-has-border");
+	if (hasBorder && clsCount < MAX_RESOLUTION_CLASSES) {
+		pool.classes[clsCount++] = "scl-has-border";
 	}
-	
+
 	if (includeTagMatchClasses) {
 		const rawTagsField: string = resolvedAttrs["tags"] ?? "";
 		const rawLen: number = rawTagsField.length;
 		let pos = 0;
-		while (pos < rawLen) {
+		while (pos < rawLen && clsCount < MAX_RESOLUTION_CLASSES) {
 			while (pos < rawLen) {
 				const c: number = rawTagsField.charCodeAt(pos);
 				if (c > 32 && c !== 35) break;
@@ -345,18 +436,23 @@ export function resolveRuleResolution(input: ResolveRuleResolutionInput): RuleRe
 			while (pos < rawLen && rawTagsField.charCodeAt(pos) > 32) {
 				pos++;
 			}
-			classList.push(`scl-match-tag-${rawTagsField.substring(start, pos).toLowerCase()}`);
+			pool.classes[clsCount++] = `scl-match-tag-${rawTagsField.substring(start, pos).toLowerCase()}`;
 		}
 	}
 
-	return {
-		hasMatch: true,
-		matchedFlyweightIdsSignature: matchedIdsSig,
-		classes: classList,
-		iconBefore,
-		iconAfter,
-		lucideBeforeClass,
-		lucideAfterClass,
-		style: { color, backgroundColor, fontWeight, decorations }
-	};
+	// Clear any stale entries beyond current count
+	for (let i = clsCount; i < pool.classesCount; i++) {
+		pool.classes[i] = "";
+	}
+	pool.classesCount = clsCount;
+
+	pool.iconBefore = iconBefore;
+	pool.iconAfter = iconAfter;
+	pool.lucideBeforeClass = lucideBeforeClass;
+	pool.lucideAfterClass = lucideAfterClass;
+	pool.style.color = color;
+	pool.style.backgroundColor = backgroundColor;
+	pool.style.fontWeight = fontWeight;
+
+	return pool;
 }

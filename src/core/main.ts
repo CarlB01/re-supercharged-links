@@ -38,7 +38,7 @@ export default class ResuperchargedLinks extends Plugin {
 	private doTelemetry = true;
 
 	public applyPoolToLink(link: HTMLElement, pool: PreAllocatedPresentation): void {
-		applyPoolToLinkElement(link, pool, this);
+		applyPoolToLinkElement(link, pool);
 	}
 
 	public override async onload(): Promise<void> {

@@ -11,7 +11,8 @@ import { CSSLink } from "../types/css-link";
 export interface FlyweightResponse {
 	readonly hasMatch: boolean;
 	readonly signature: string;
-	readonly classes: string[];
+	readonly classesCount: number;
+	readonly classes: readonly string[];
 	readonly styles: {
 		readonly color: string;
 		readonly backgroundColor: string;
@@ -20,13 +21,51 @@ export interface FlyweightResponse {
 		readonly iconAfter: string;
 		readonly lucideBeforeClass: string;
 		readonly lucideAfterClass: string;
+		readonly decorationsCount: number;
 		readonly decorations: readonly string[];
+	};
+}
+
+interface MutableFlyweightResponse {
+	hasMatch: boolean;
+	signature: string;
+	classesCount: number;
+	classes: readonly string[];
+	readonly styles: {
+		color: string;
+		backgroundColor: string;
+		fontWeight: string;
+		iconBefore: string;
+		iconAfter: string;
+		lucideBeforeClass: string;
+		lucideAfterClass: string;
+		decorationsCount: number;
+		decorations: readonly string[];
 	};
 }
 
 const EMPTY_CLASSES: string[] = [];
 const EMPTY_DECORATIONS: readonly string[] = [];
-const EMPTY_STYLES: FlyweightResponse["styles"] = {
+
+const SHARED_FLYWEIGHT_RESPONSE: MutableFlyweightResponse = {
+	hasMatch: false,
+	signature: "",
+	classesCount: 0,
+	classes: EMPTY_CLASSES,
+	styles: {
+		color: "",
+		backgroundColor: "",
+		fontWeight: "",
+		iconBefore: "",
+		iconAfter: "",
+		lucideBeforeClass: "",
+		lucideAfterClass: "",
+		decorationsCount: 0,
+		decorations: EMPTY_DECORATIONS
+	}
+};
+
+const EMPTY_FLYWEIGHT_STYLES: FlyweightResponse["styles"] = {
 	color: "",
 	backgroundColor: "",
 	fontWeight: "",
@@ -34,25 +73,29 @@ const EMPTY_STYLES: FlyweightResponse["styles"] = {
 	iconAfter: "",
 	lucideBeforeClass: "",
 	lucideAfterClass: "",
+	decorationsCount: 0,
 	decorations: EMPTY_DECORATIONS
 };
 
 export function buildFlyweightResponse(resolution: RuleResolution, signature: string): FlyweightResponse {
-	return {
-		hasMatch: resolution.hasMatch,
-		signature,
-		classes: resolution.classes,
-		styles: {
-			color: resolution.style.color,
-			backgroundColor: resolution.style.backgroundColor,
-			fontWeight: resolution.style.fontWeight !== "normal" ? resolution.style.fontWeight : "",
-			iconBefore: resolution.iconBefore,
-			iconAfter: resolution.iconAfter,
-			lucideBeforeClass: resolution.iconBefore.length > 0 ? resolution.lucideBeforeClass : "",
-			lucideAfterClass: resolution.iconAfter.length > 0 ? resolution.lucideAfterClass : "",
-			decorations: resolution.style.decorations
-		}
-	};
+	const resp = SHARED_FLYWEIGHT_RESPONSE;
+	resp.hasMatch = resolution.hasMatch;
+	resp.signature = signature;
+	resp.classesCount = resolution.classesCount;
+	resp.classes = resolution.classes;
+
+	const s = resp.styles;
+	s.color = resolution.style.color;
+	s.backgroundColor = resolution.style.backgroundColor;
+	s.fontWeight = resolution.style.fontWeight !== "normal" ? resolution.style.fontWeight : "";
+	s.iconBefore = resolution.iconBefore;
+	s.iconAfter = resolution.iconAfter;
+	s.lucideBeforeClass = resolution.iconBefore.length > 0 ? resolution.lucideBeforeClass : "";
+	s.lucideAfterClass = resolution.iconAfter.length > 0 ? resolution.lucideAfterClass : "";
+	s.decorationsCount = resolution.style.decorationsCount;
+	s.decorations = resolution.style.decorations;
+
+	return resp;
 }
 
 export class FlyweightEngine {
@@ -101,15 +144,17 @@ export class FlyweightEngine {
 	public compileActiveAttributes(): void {
 		this.activeAttributesSet.clear();
 		this.activeAttributesArray = [];
-		
 		this.activeSemanticClassesSet.clear();
 		this.activePresentationAttributesSet.clear();
-	
-		this.activeHyphenatedKeysArray = ["tags", "path", "data-href"];
 		this.ruleRegistry.clear();
-		
+	
+		const hyphenatedSet: Set<string> = new Set<string>(["tags", "path", "data-href"]);
+
 		const selectorsProxy = this.plugin.settings?.selectors;
-		if (!Array.isArray(selectorsProxy)) return;
+		if (!Array.isArray(selectorsProxy)) {
+			this.activeHyphenatedKeysArray = Array.from(hyphenatedSet);
+			return;
+		}
 		
 		const len = selectorsProxy.length;
 		let ruleIdCounter = 1; 
@@ -123,8 +168,8 @@ export class FlyweightEngine {
 				if (typeof attrName === "string" && attrName.length > 0) {
 					this.activeAttributesSet.add(attrName);
 					const cleaned: string = cleanAttributeKey(attrName);
-					if (cleaned.length > 0 && !this.activeHyphenatedKeysArray.includes(cleaned)) {
-						this.activeHyphenatedKeysArray.push(cleaned);
+					if (cleaned.length > 0) {
+						hyphenatedSet.add(cleaned);
 					}
 				}
 			}
@@ -176,7 +221,8 @@ export class FlyweightEngine {
 				classes: [semanticName]
 			});
 		}
-
+		
+		this.activeHyphenatedKeysArray = Array.from(hyphenatedSet);
 		this.activeAttributesArray = Array.from(this.activeAttributesSet);
 	}
 
@@ -196,12 +242,11 @@ export class FlyweightEngine {
 		includeTagMatchClasses = true
 	): FlyweightResponse {
 		const ruleVersion: number = this.plugin.cacheManager.getRuleConfigVersion();
-		const isDark = document.body.hasClass("theme-dark");
 
 		const resolution = resolveRuleResolution({
 			compiledRules: this.plugin.cacheManager.compiledRules,
 			resolvedAttrs: rawProps,
-			isDark,
+			isDark: this.isDarkMode,
 			includeTagMatchClasses,
 			visibleText: visibleText
 		});
@@ -212,7 +257,7 @@ export class FlyweightEngine {
 
 	public getTagResolution(rawTag: string, visibleText: string): FlyweightResponse {
 		const ruleVersion: number = this.plugin.cacheManager.getRuleConfigVersion();
-		const isDark = document.body.hasClass("theme-dark");
+		const isDark: boolean = this.isDarkMode;
 
 		const cleanTag = rawTag.startsWith("#") ? rawTag : `#${rawTag}`;
 		this.reusableTagProps["tags"] = cleanTag;
@@ -231,38 +276,39 @@ export class FlyweightEngine {
 
 	public getResolution(pathOrFile: string | TFile, visibleText: string): FlyweightResponse {
 		const ruleVersion: number = this.plugin.cacheManager.getRuleConfigVersion();
-		const isDark = document.body.hasClass("theme-dark");
 
-		// 1. FAST PATH: Hvis visningslaget allerede har sendt oss en ferdig TFile
-		if (pathOrFile instanceof TFile) {
+		// 1. FAST PATH: Pre-resolved TFile passed directly from the view layer
+		if (typeof pathOrFile !== "string") {
 			const rawProps = fetchTargetAttributesCached(this.app, this.plugin, pathOrFile, this.plugin.attrCycleCache);
 			return this.getResolutionFromAttrs(pathOrFile, rawProps, visibleText, true);
 		}
 
-		// 2. SLOW PATH: Fallback hvis vi kun mottar en rå streng-sti
+		// 2. SLOW PATH: Raw string path fallback
 		const cleanPath: string = extractCleanLinkPath(pathOrFile);
 
 		if (cleanPath.length === 0) {
-			return { 
-				hasMatch: false, 
-				signature: `v${ruleVersion}||empty`, 
+			return {
+				hasMatch: false,
+				signature: `v${ruleVersion}||empty`,
+				classesCount: 0,
 				classes: EMPTY_CLASSES,
-				styles: EMPTY_STYLES
+				styles: EMPTY_FLYWEIGHT_STYLES
 			};
 		}
 
 		if (cleanPath.startsWith("virtual://preview/")) {
-			return resolveVirtualPreviewResolution(this.plugin, cleanPath, visibleText, ruleVersion, isDark);
+			return resolveVirtualPreviewResolution(this.plugin, cleanPath, visibleText, ruleVersion, this.isDarkMode);
 		}
 
-		const dest = this.app.metadataCache.getFirstLinkpathDest(getLinkpath(cleanPath), "") ?? null;
+		const dest: TFile | null = this.app.metadataCache.getFirstLinkpathDest(getLinkpath(cleanPath), "") ?? null;
 		
 		if (dest === null) {
-			return { 
-				hasMatch: false, 
-				signature: `v${ruleVersion}||${cleanPath}`, 
+			return {
+				hasMatch: false,
+				signature: `v${ruleVersion}||${cleanPath}`,
+				classesCount: 0,
 				classes: EMPTY_CLASSES,
-				styles: EMPTY_STYLES
+				styles: EMPTY_FLYWEIGHT_STYLES
 			};
 		}
 

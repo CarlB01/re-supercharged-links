@@ -6,7 +6,16 @@ import { parseSpaceSeparatedTokens } from "../utils/shared-utils";
 
 const REUSABLE_TAG_TOKEN_SET: Set<string> = new Set<string>();
 
-export function clearExtraDOMAttributes(link: HTMLElement, plugin: ResuperchargedLinks): void {
+const MANAGED_CSS_VARS: readonly string[] = [
+	"--scl-color",
+	"--scl-bg",
+	"--scl-icon-before",
+	"--scl-icon-after",
+	"--scl-lucide-before",
+	"--scl-lucide-after"
+];
+
+export function clearExtraDOMAttributes(link: HTMLElement): void {
 	link.removeAttribute("data-scl-signature");
 
 	let i = link.classList.length;
@@ -19,17 +28,11 @@ export function clearExtraDOMAttributes(link: HTMLElement, plugin: Resupercharge
 
 	const style = link.style;
 	if (style.length > 0) {
-		const cssText: string = style.cssText;
-		if (cssText.includes("--scl-") || cssText.includes("font-") || cssText.includes("text-decoration")) {
-			style.removeProperty("--scl-color");
-			style.removeProperty("--scl-bg");
-			style.removeProperty("--scl-icon-before");
-			style.removeProperty("--scl-icon-after");
-			style.removeProperty("--scl-lucide-before");
-			style.removeProperty("--scl-lucide-after");
-			style.removeProperty("font-weight");
-			style.removeProperty("font-style");
-			style.removeProperty("text-decoration");
+		for (let j = 0; j < MANAGED_CSS_VARS.length; j++) {
+			const prop = MANAGED_CSS_VARS[j];
+			if (prop !== undefined) {
+				style.removeProperty(prop);
+			}
 		}
 	}
 }
@@ -70,14 +73,14 @@ export function tagChipStyles(container: HTMLElement, plugin: ResuperchargedLink
 	if (!plugin.settings.enableTagChips) {
 		const existingTags = container.querySelectorAll<HTMLElement>(".scl-tag-chip");
 		for (let i = 0; i < existingTags.length; i++) {
-			const el = existingTags[i];
-			if (el) {
+			const el = existingTags[i] ?? null;
+			if (el !== null) {
 				const pillParent = el.parentElement;
-				if (pillParent && pillParent.hasClass("scl-pill-wrapper")) {
-					clearExtraDOMAttributes(pillParent, plugin);
+				if (pillParent !== null && pillParent.hasClass("scl-pill-wrapper")) {
+					clearExtraDOMAttributes(pillParent);
 					pillParent.removeClass("scl-pill-wrapper");
 				}
-				clearExtraDOMAttributes(el, plugin);
+				clearExtraDOMAttributes(el);
 				el.removeClass("scl-tag-chip");
 			}
 		}
@@ -91,9 +94,9 @@ export function tagChipStyles(container: HTMLElement, plugin: ResuperchargedLink
 	);
 	const tagNodesCount = tagNodes.length;
 
-for (let i = 0; i < tagNodesCount; i++) {
-		const htmlEl = tagNodes[i];
-		if (!htmlEl || htmlEl.nodeType !== 1 || !htmlEl.isConnected) continue;
+	for (let i = 0; i < tagNodesCount; i++) {
+		const htmlEl = tagNodes[i] ?? null;
+		if (htmlEl === null || htmlEl.nodeType !== 1 || !htmlEl.isConnected) continue;
 
 		const rawText = (htmlEl.getAttribute("href") || htmlEl.textContent || "").trim();
 		if (rawText.length === 0) continue;
@@ -106,19 +109,19 @@ for (let i = 0; i < tagNodesCount; i++) {
 		}
 
 		const presentation = populatePresentationPool(resolution);
-		applyPoolToLinkElement(htmlEl, presentation, plugin);
+		applyPoolToLinkElement(htmlEl, presentation);
 		htmlEl.classList.add("scl-tag-chip");
 
-		// Løft bakgrunn, farge og ramme direkte ut på .multi-select-pill (uten CSS :has())
+		// Promote background, color, and border directly onto .multi-select-pill (without CSS :has())
 		const pillParent = htmlEl.parentElement;
-		if (pillParent && pillParent.hasClass("multi-select-pill")) {
-			clearExtraDOMAttributes(pillParent, plugin);
+		if (pillParent !== null && pillParent.hasClass("multi-select-pill")) {
+			clearExtraDOMAttributes(pillParent);
 			if (presentation.hasMatch) {
 				pillParent.addClass("scl-pill-wrapper");
-				if (presentation.color) {
+				if (presentation.color.length > 0) {
 					pillParent.style.setProperty("--scl-color", presentation.color);
 				}
-				if (presentation.backgroundColor && presentation.backgroundColor !== "transparent") {
+				if (presentation.backgroundColor.length > 0 && presentation.backgroundColor !== "transparent") {
 					pillParent.style.setProperty("--scl-bg", presentation.backgroundColor);
 				}
 				if (htmlEl.hasClass("scl-has-border")) {
@@ -130,53 +133,102 @@ for (let i = 0; i < tagNodesCount; i++) {
 }
 
 export function applyStylesAndAttributesToLink(
-	link: HTMLElement, 
-	rawAttrs: Record<string, string>, 
+	link: HTMLElement,
+	rawAttrs: Record<string, string>,
 	plugin: ResuperchargedLinks
 ): void {
-	const pathKey: string = rawAttrs["path"] || "";
-	const visibleText: string = (link.textContent || "").trim();
+	const pathKey: string = rawAttrs["path"] ?? "";
+	const visibleText: string = (link.textContent ?? "").trim();
 
 	const resolution = plugin.flyweightEngine.getResolution(pathKey, visibleText);
 
-	// 1. V8 INLINED EARLY EXIT (skjer FØR populatePresentationPool!)
+	// V8 inlined early exit before populatePresentationPool
 	if (link.getAttribute("data-scl-signature") === resolution.signature && link.classList.contains("scl-processed")) {
-		return; 
+		return;
 	}
 	const presentation = populatePresentationPool(resolution);
-	applyPoolToLinkElement(link, presentation, plugin);
+	applyPoolToLinkElement(link, presentation);
 }
 
 /**
- * Påfører ferdig populert SHARED_PRESENTATION_POOL på et HTML-element.
- * Skipper automatisk hvis signaturen allerede matcher og "scl-processed" er satt.
- * Kan kalles direkte av både dom-writer og eksterne plugins (MyBrain).
+ * Applies pre-populated SHARED_PRESENTATION_POOL onto an HTML element in-place.
+ * Performs differential updates instead of tearing down existing styles first to prevent layout flicker.
  */
 export function applyPoolToLinkElement(
 	link: HTMLElement,
-	presentation: PreAllocatedPresentation,
-	plugin: ResuperchargedLinks
+	presentation: PreAllocatedPresentation
 ): void {
-
-	clearExtraDOMAttributes(link, plugin);
 	link.setAttribute("data-scl-signature", presentation.signature);
-	link.addClass("scl-processed");
 
-	if (!presentation.hasMatch) return;
+	if (!presentation.hasMatch) {
+		clearExtraDOMAttributes(link);
+		link.setAttribute("data-scl-signature", presentation.signature);
+		link.classList.add("scl-processed");
+		return;
+	}
 
 	const inlineStyle = link.style;
 	const stylesCount = presentation.stylesCount;
+
+	// 1. Set active CSS custom properties directly
 	for (let i = 0; i < stylesCount; i++) {
 		const key = presentation.styleKeys[i];
 		const val = presentation.styleValues[i];
-		if (key && val) {
+		if (key !== undefined && key.length > 0 && val !== undefined && val.length > 0) {
 			inlineStyle.setProperty(key, val);
 		}
 	}
 
+	// 2. Remove only managed CSS variables that are no longer active in this presentation
+	for (let i = 0; i < MANAGED_CSS_VARS.length; i++) {
+		const managedProp = MANAGED_CSS_VARS[i];
+		if (managedProp === undefined) continue;
+
+		let isStillActive = false;
+		for (let j = 0; j < stylesCount; j++) {
+			if (presentation.styleKeys[j] === managedProp) {
+				isStillActive = true;
+				break;
+			}
+		}
+		if (!isStillActive && inlineStyle.getPropertyValue(managedProp).length > 0) {
+			inlineStyle.removeProperty(managedProp);
+		}
+	}
+
+	// 3. Add new classes first, then prune stale scl-* classes
 	const classesCount = presentation.classesCount;
 	for (let i = 0; i < classesCount; i++) {
 		const cls = presentation.classes[i];
-		if (cls) link.addClass(cls);
+		if (cls !== undefined && cls.length > 0 && !link.classList.contains(cls)) {
+			link.classList.add(cls);
+		}
+	}
+	if (!link.classList.contains("scl-processed")) {
+		link.classList.add("scl-processed");
+	}
+
+	let idx = link.classList.length;
+	while (idx--) {
+		const existingCls = link.classList.item(idx);
+		if (
+			existingCls === null ||
+			!existingCls.startsWith("scl-") ||
+			existingCls === "scl-processed" ||
+			existingCls === "scl-tag-chip"
+		) {
+			continue;
+		}
+
+		let isTargetClass = false;
+		for (let j = 0; j < classesCount; j++) {
+			if (presentation.classes[j] === existingCls) {
+				isTargetClass = true;
+				break;
+			}
+		}
+		if (!isTargetClass) {
+			link.classList.remove(existingCls);
+		}
 	}
 }

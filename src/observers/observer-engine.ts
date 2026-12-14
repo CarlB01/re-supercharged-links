@@ -483,7 +483,7 @@ export function removeStylingFromViews(plugin: ResuperchargedLinks): void {
 				for (let k = 0; k < nodesCount; k++) {
 					const node: HTMLElement | null = nodes[k] ?? null;
 					if (node !== null && node.nodeType === 1) {
-						clearExtraDOMAttributes(node,plugin);
+						clearExtraDOMAttributes(node);
 					}
 				}
 			}

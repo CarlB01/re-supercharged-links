@@ -11,21 +11,29 @@ import { resolveLinkFile } from "../metadata/obsidian-framework-bridge";
 import { getEngineEditorTheme } from "./editor-theme";
 import { FlyweightResponse } from "../core/flyweight-engine";
 
+const RANGE_KEY_STRIDE = 67108864; // 2^26, supports documents up to ~67M characters without string allocation
+
+interface DecoEntry {
+	from: number;
+	to: number;
+	value: Decoration;
+}
+
+interface IterationState {
+	activeFileBasename: string;
+	from: number;
+	to: number;
+	collectedDecos: DecoEntry[];
+	processedRanges: Set<number>;
+	decoratedRanges: Set<number>;
+	skipUntilPosition: number;
+	cachedLine: Line | null;
+}
+
 interface CodeMirrorNodeRef {
 	name: string;
 	from: number;
 	to: number;
-}
-
-interface IterationState {
-	builder: RangeSetBuilder<Decoration>;
-	activeFileBasename: string;
-	from: number;
-	to: number;
-	collectedDecos: { from: number; to: number; value: Decoration }[];
-	processedRanges: Set<string>; 
-	decoratedRanges: Set<string>; 
-	skipUntilPosition: number;
 }
 
 export class LivePreviewDecorator {
@@ -36,9 +44,10 @@ export class LivePreviewDecorator {
 	private lastLineNumber: number = -1;
 	private lastLineHadLinks: boolean = false;
 
-	// Instantiated exactly once to permanently protect the heap memory from GC spikes
-	private readonly processedRangesPool: Set<string> = new Set<string>();
-	private readonly decoratedRangesPool: Set<string> = new Set<string>();
+	// Instantiated once to protect heap memory from GC spikes
+	private readonly processedRangesPool: Set<number> = new Set<number>();
+	private readonly decoratedRangesPool: Set<number> = new Set<number>();
+	private readonly collectedDecosPool: DecoEntry[] = [];
 
 	constructor(view: EditorView, app: App, plugin: ResuperchargedLinks) {
 		this.app = app;
@@ -52,7 +61,6 @@ export class LivePreviewDecorator {
 	}
 
 	public update(update: ViewUpdate): void {
-
 		let hasStyleChanged = false;
 		const trs = update.transactions;
 		const trsLen = trs.length;
@@ -99,10 +107,7 @@ export class LivePreviewDecorator {
 
 				// PERFORMANCE BARRIER 1: Horizontal cursor movement on the exact same line
 				if (currentLineNumber === this.lastLineNumber) {
-					// If the active line contains zero link syntax, completely abort evaluation (0% CPU impact)
 					if (!this.lastLineHadLinks) return;
-					
-					// V8 MIKRO-OPTIMALISERING: I stedet for full buildDecorations, patcher vi KUN denne linjen
 					this.patchLineDecorations(update.view, currentLine);
 					return;
 				}
@@ -110,33 +115,37 @@ export class LivePreviewDecorator {
 				// PERFORMANCE BARRIER 2: Vertical navigation jumping to a completely new line
 				const currentLineHasLinks = this.lineHasTargetSyntax(currentLine.text);
 
-				// Bypass execution entirely if neither the departed line nor the arrived line contains link nodes
 				if (!this.lastLineHadLinks && !currentLineHasLinks) {
 					this.lastLineNumber = currentLineNumber;
 					this.lastLineHadLinks = currentLineHasLinks;
 					return;
 				}
 
-				// V8 MIKRO-OPTIMALISERING: Markøren har flyttet seg vertikalt. 
-				// Vi må patche BÅDE den linjen vi dro fra (for å lukke den) og den nye linjen vi kom til (for å åpne den).
+				// Patch both the departed line (to close brackets) and arrived line (to open brackets)
 				try {
-					// Hent forrige linje-objekt basert på nummeret vi lagret
 					const previousLine = state.doc.line(this.lastLineNumber);
-					
-					// Patch begge linjene i samme syklus
 					this.patchMultipleLines(update.view, [previousLine, currentLine]);
 				} catch {
-					// Hvis forrige linje-nummer er out-of-bounds (f.eks. etter sletting), fall tilbake til singel-patch
+					// Fallback to single-line patch if previous line number is out of bounds
 					this.patchLineDecorations(update.view, currentLine);
 				}
 
 				this.lastLineNumber = currentLineNumber;
 				this.lastLineHadLinks = currentLineHasLinks;
 			} catch {
-				// Fail-safe fallback execution block - kjør full skanning hvis alt feiler
 				this.decorations = this.buildDecorationsForRange(update.view);
 			}
 		}
+	}
+
+	private getLineCached(view: EditorView, state: IterationState, pos: number): Line {
+		const cached = state.cachedLine;
+		if (cached !== null && pos >= cached.from && pos <= cached.to) {
+			return cached;
+		}
+		const line = view.state.doc.lineAt(pos);
+		state.cachedLine = line;
+		return line;
 	}
 
 	private lineHasTargetSyntax(text: string): boolean {
@@ -146,25 +155,25 @@ export class LivePreviewDecorator {
 
 	/**
 	 * Internal core iterator that harvests raw decoration ranges for a specific boundary.
-	 * Keeps object shapes strictly stable for V8 optimization.
 	 */
-	private buildRawDecos(view: EditorView, updateFrom: number = -1, updateTo: number = -1): { from: number; to: number; value: Decoration }[] {
+	private buildRawDecos(view: EditorView, updateFrom = -1, updateTo = -1): DecoEntry[] {
 		const editorInfo = view.state.field(editorInfoField, false);
 		const file: TFile | null = editorInfo?.file ?? null;
 		if (file === null) return [];
-		
+
 		this.processedRangesPool.clear();
 		this.decoratedRangesPool.clear();
+		this.collectedDecosPool.length = 0;
 
 		const state: IterationState = {
-			builder: new RangeSetBuilder<Decoration>(), // Dummy for å tilfredsstille grensesnittet ditt
 			activeFileBasename: file.basename,
 			from: 0,
 			to: 0,
-			collectedDecos: [],
+			collectedDecos: this.collectedDecosPool,
 			processedRanges: this.processedRangesPool,
 			decoratedRanges: this.decoratedRangesPool,
-			skipUntilPosition: 0
+			skipUntilPosition: 0,
+			cachedLine: null
 		};
 
 		const visibleRangesCount: number = view.visibleRanges.length;
@@ -193,10 +202,9 @@ export class LivePreviewDecorator {
 			});
 		}
 
-		// Din eksisterende lynraske V8-sortering av arrayet
 		const collectedCount: number = state.collectedDecos.length;
 		let requiresSorting = false;
-		
+
 		for (let i = 1; i < collectedCount; i++) {
 			const current = state.collectedDecos[i] ?? null;
 			const previous = state.collectedDecos[i - 1] ?? null;
@@ -368,26 +376,23 @@ export class LivePreviewDecorator {
 
 		if (isMarkdownFormatting && nodeNameLower !== "linktext" && nodeNameLower !== "link" && !nodeNameLower.includes("string_url")) return;
 
-		const nodeRangeKey: string = `${node.from}-${node.to}`;
+		const nodeRangeKey: number = node.from * RANGE_KEY_STRIDE + node.to;
 		if (state.processedRanges.has(nodeRangeKey)) return;
 
 		const isMarkdownAnchor: boolean = nodeNameLower === "link" || nodeNameLower === "linktext";
 		const isMarkdownUrl: boolean = nodeNameLower === "url" && !nodeNameLower.includes("formatting");
 
 		if (isMarkdownAnchor || isMarkdownUrl) {
-			const handled = this.processMarkdownLinkPipeline(view, node, state, nodeNameLower, nodeRangeKey);
-			if (handled) return;
+			if (this.processMarkdownLinkPipeline(view, node, state, nodeNameLower, nodeRangeKey)) return;
 		}
 
 		const isWikiAnchor = nodeNameLower.includes("hmd-internal-link") || nodeNameLower.includes("link-has-alias") || nodeNameLower.includes("cm-link-has-alias");
 		if (isWikiAnchor || isOwnerNode(node.name)) {
-			const handled = this.processWikiLinkPipeline(view, node, state, nodeNameLower, nodeRangeKey);
-			if (handled) return;
+			if (this.processWikiLinkPipeline(view, node, state, nodeNameLower, nodeRangeKey)) return;
 		}
 
 		if (this.plugin.settings.enableTagChips && nodeNameLower.includes("hashtag")) {
-			const handled = this.processHashtagPipeline(view, node, state, nodeNameLower, nodeRangeKey);
-			if (handled) return;
+			if (this.processHashtagPipeline(view, node, state, nodeNameLower, nodeRangeKey)) return;
 		}
 
 	}
@@ -397,14 +402,14 @@ export class LivePreviewDecorator {
 		node: CodeMirrorNodeRef,
 		state: IterationState,
 		nodeNameLower: string,
-		nodeRangeKey: string
+		nodeRangeKey: number
 	): boolean {
 		if (nodeNameLower !== "link") {
 			state.processedRanges.add(nodeRangeKey);
 			return true;
 		}
 
-		const currentLine = view.state.doc.lineAt(node.from);
+		const currentLine = this.getLineCached(view, state, node.from);
 		const lineText = currentLine.text;
 		
 		const relativeFrom = node.from - currentLine.from;
@@ -467,31 +472,30 @@ export class LivePreviewDecorator {
 						const isLast = !isLinkOpen ? isAliasText : (isTargetFormatting && sibling.to === linkEndPosition);
 
 						if (isTargetFormatting) {
-							// Formateringstegn ([, ], (, )): Ingen ikoner overhodet
+							// Formatting tokens ([, ], (, )): suppress all icons
 							const formatDeco: Decoration = this.generateFlyweightDecoration(targetFile, "", true, true, isFirst, isLast);
 							this.decorateRangeOnce(state, sibling.from, sibling.to, formatDeco);
 						} else if (isAliasText) {
 							const specificTokenLabel: string = this.getVisibleLabel(view, sibling.from, sibling.to);
 							
 							if (!isLinkOpen) {
-								// Lukket kapsel: Full pakke (både prepend og append natively)
+							// Closed capsule: render both prepend and append icons natively
 								const closedDeco: Decoration = this.generateFlyweightDecoration(targetFile, specificTokenLabel, false, false, isFirst, isLast, true);
 								this.decorateRangeOnce(state, sibling.from, sibling.to, closedDeco);
 							} else {
-								// Åpen modus (Alias-teksten): Vis prepend, slukk append-ikonet i midten!
+							// Open mode (alias text): show prepend icon, suppress append icon in the middle
 								const aliasDeco: Decoration = this.generateFlyweightDecoration(targetFile, specificTokenLabel, false, true, isFirst, isLast);
 								this.decorateRangeOnce(state, sibling.from, sibling.to, aliasDeco);
 							}
 						} else if (isUrlText) {
 							const specificTokenLabel: string = this.getVisibleLabel(view, sibling.from, sibling.to);
-							// Åpen modus (URL-strengen): Slukk prepend-ikonet i midten, vis kun append på terminalgrensen!
+						// Open mode (URL string): suppress prepend icon in the middle, show append icon at boundary
 							const urlDeco: Decoration = this.generateFlyweightDecoration(targetFile, specificTokenLabel, true, false, isFirst, isLast);
 							this.decorateRangeOnce(state, sibling.from, sibling.to, urlDeco);
 						}
 						
-						const siblingKey = sibling.from + "-" + sibling.to;
 						state.processedRanges.add(nodeRangeKey);
-						state.processedRanges.add(siblingKey);
+						state.processedRanges.add(sibling.from * RANGE_KEY_STRIDE + sibling.to);
 					}
 					return true;
 				}
@@ -508,7 +512,7 @@ export class LivePreviewDecorator {
 		node: CodeMirrorNodeRef,
 		state: IterationState,
 		nodeNameLower: string,
-		nodeRangeKey: string
+		nodeRangeKey: number
 	): boolean {
 		const isPrimaryAnchor = nodeNameLower.includes("hmd-internal-link") || nodeNameLower.includes("link-has-alias") || nodeNameLower.includes("cm-link-has-alias");
 		if (!isPrimaryAnchor) {
@@ -516,12 +520,12 @@ export class LivePreviewDecorator {
 			return true;
 		}
 
-		const currentLine = view.state.doc.lineAt(node.from);
+		const currentLine = this.getLineCached(view, state, node.from);
 		const lineText = currentLine.text;
 		const pathStart = node.from;
 
 
-		// 1. Finn slutt på wikilenke (']]') og eventuell pipe ('|') direkte i linjeteksten (0 tree-traversal)
+		// 1. Locate wikilink closing brackets (']]') and optional pipe ('|') directly in line text
 		const relPathStart = pathStart - currentLine.from;
 		const closeIdx = lineText.indexOf("]]", relPathStart);
 		const wikiEndPosition = closeIdx !== -1 ? currentLine.from + closeIdx + 2 : node.to;
@@ -533,7 +537,7 @@ export class LivePreviewDecorator {
 			: -1;
 		const hasAliasStructure = pipeFrom !== -1;
 
-		// 2. Løs opp målfilen (ignorerer rene seksjonslenker i samme fil som [[#Heading]])
+		// 2. Resolve target file (ignores same-file heading links such as [[#Heading]])
 		const pathEnd = hasAliasStructure ? pipeFrom : contentEnd;
 		const rawFullPath = view.state.doc.sliceString(pathStart, pathEnd);
 		const cleanTarget = extractCleanLinkPath(rawFullPath);
@@ -550,7 +554,7 @@ export class LivePreviewDecorator {
 			return true;
 		}
 
-		// 3. dekorere de eksakte tokenene
+	// 3. Decorate exact syntax tokens
 		const cursorHead = view.state.selection.main.head;
 		const isLinkOpenUnderCursor = cursorHead >= pathStart - 2 && cursorHead <= wikiEndPosition;
 		const scanFrom = isLinkOpenUnderCursor ? pathStart - 2 : pathStart;
@@ -622,8 +626,7 @@ export class LivePreviewDecorator {
 						);
 						this.decorateRangeOnce(state, sibling.from, sibling.to, aliasDeco);
 					}
-
-					state.processedRanges.add(`${sibling.from}-${sibling.to}`);
+					state.processedRanges.add(sibling.from * RANGE_KEY_STRIDE + sibling.to);
 				}
 				return true;
 			}
@@ -638,23 +641,22 @@ export class LivePreviewDecorator {
 		node: CodeMirrorNodeRef,
 		state: IterationState,
 		nodeNameLower: string,
-		nodeRangeKey: string
+		nodeRangeKey: number
 	): boolean {
 		if (!nodeNameLower.includes("hashtag-begin")) {
 			state.processedRanges.add(nodeRangeKey);
 			return true;
 		}
 
-		const currentLine = view.state.doc.lineAt(node.from);
+		const currentLine = this.getLineCached(view, state, node.from);
 		const lineText = currentLine.text;
 		const startOffsetInLine = node.to - currentLine.from;
 		const lineLen = lineText.length;
 
-		// Skann direkte frem til første whitespace på linjen (0 tree-traversal overhead!)
+		// Scan forward until whitespace or tag-terminating punctuation
 		let endOffsetInLine = startOffsetInLine;
 		while (endOffsetInLine < lineLen) {
 			const ch = lineText.charCodeAt(endOffsetInLine);
-			// Stopp ved mellomrom (32), tab (9), eller typiske skilletegn som avslutter en tag
 			if (ch === 32 || ch === 9 || ch === 44 || ch === 46 || ch === 59 || ch === 33 || ch === 63 || ch === 41 || ch === 93) {
 				break;
 			}
@@ -675,16 +677,16 @@ export class LivePreviewDecorator {
 			return true;
 		}
 
-		// '#' får prepend-ikon og venstre kant (scl-first)
+	// '#' receives prepend icon and left cap (scl-first)
 		const beginDeco = this.buildDecorationFromResolution(resolution, null, false, true, true, false);
 		this.decorateRangeOnce(state, node.from, node.to, beginDeco);
 
-		// Tag-navnet får append-ikon og høyre kant (scl-last)
+	// Tag name receives append icon and right cap (scl-last)
 		const endDeco = this.buildDecorationFromResolution(resolution, null, true, false, false, true);
 		this.decorateRangeOnce(state, node.to, tagEndPosition, endDeco);
 
 		state.processedRanges.add(nodeRangeKey);
-		state.processedRanges.add(`${node.to}-${tagEndPosition}`);
+		state.processedRanges.add(node.to * RANGE_KEY_STRIDE + tagEndPosition);
 		state.skipUntilPosition = tagEndPosition;
 		return true;
 	}
@@ -695,7 +697,7 @@ export class LivePreviewDecorator {
 		to: number,
 		deco: Decoration
 	): void {
-		const key: string = `${from}-${to}`;
+		const key: number = from * RANGE_KEY_STRIDE + to;
 		if (state.decoratedRanges.has(key)) return;
 
 		state.collectedDecos.push({ from, to, value: deco });
