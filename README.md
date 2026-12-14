@@ -17,8 +17,9 @@ Whether you want to color-code project notes, prepend **built-in Lucide icons** 
 
 Links are styled consistently across almost every surface in Obsidian, including **pop-out windows** and **mobile (iOS/Android)**:
 
+<p align="center">
 <img src="media/light.png" alt="Light mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;"> <img src="media/dark.png" alt="Dark mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
-
+</p>
 * **Editors & Views:** Live Preview styling of wiki- or markdown-style links (via CodeMirror 6 ViewPlugins) and Reading View, with synchronized baselines and underline behavior across open, closed, and hover states.
 
 * **Built-in Lucide Icons & Emojis:** Prepend or append any native Obsidian Lucide icon (e.g., `star`, `folder-open`, `calendar-clock`) or emoji/character. Lucide icons automatically inherit link colors, hover states, and Light/Dark themes—with zero external dependencies.
