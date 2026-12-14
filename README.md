@@ -17,7 +17,7 @@ Whether you want to color-code project notes, prepend **built-in Lucide icons** 
 
 Links are styled consistently across almost every surface in Obsidian, including **pop-out windows** and **mobile (iOS/Android)**:
 
-<img src="media/light.png" alt="Light mode styling" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;"> <img src="media/dark.png" alt="Dark mode styling" style="max-width: 100%; width: 250px; height: auto; border-radius: 8px;">
+<img src="media/light.png" alt="Light mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;"> <img src="media/dark.png" alt="Dark mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
 
 * **Editors & Views:** Live Preview styling of wiki- or markdown-style links (via CodeMirror 6 ViewPlugins) and Reading View, with synchronized baselines and underline behavior across open, closed, and hover states.
 
