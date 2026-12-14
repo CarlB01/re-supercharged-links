@@ -262,6 +262,19 @@ export function updateDivExtraAttributes(
 
 	if (dest === null) return;
 
+	// Merk (eller avmerk) barnenotat i filutforskeren som har nøyaktig samme navn som foreldremappen
+	if (!isFolderTitle && parent !== null && parent.classList.contains("nav-file-title")) {
+		const navFileEl: HTMLElement | null = parent.parentElement ?? null;
+		if (navFileEl !== null && navFileEl.classList.contains("nav-file")) {
+			const isMatchingFolderNote: boolean =
+				plugin.settings.enableFolderNotes &&
+				dest.parent !== null &&
+				!dest.parent.isRoot() &&
+				dest.basename === dest.parent.name;
+			navFileEl.toggleClass("scl-is-folder-note", isMatchingFolderNote);
+		}
+	}
+
 	const visibleText: string = (link.textContent || "").trim();
 	const resolution = plugin.flyweightEngine.getResolution(dest, visibleText);
 

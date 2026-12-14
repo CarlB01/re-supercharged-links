@@ -814,3 +814,11 @@ a.tag.scl-tag-chip.scl-has-border {
   }
 }
 
+/* =========================================================================
+   5) HIDE FOLDER NOTES
+   ========================================================================= */
+
+/* Skjul mappenotater (Folder/Folder.md) i filutforskeren når Folder notes er aktivert */
+body.scl-enable-folder-notes .nav-file.scl-is-folder-note {
+  display: none;
+}

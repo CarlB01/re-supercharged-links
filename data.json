@@ -1,5 +1,5 @@
 {
-  "getFromInlineField": false,
+  "getFromInlineField": true,
   "enableTagChips": true,
   "enableFolderNotes": true,
   "selectors": [
@@ -10,9 +10,7 @@
       "lightColor": "#5773ff",
       "darkColor": "#a9b6f9",
       "fontWeight": "lighter",
-      "fontStyle": "italic",
-      "_flyweightIdLight": 1,
-      "_flyweightIdDark": 2
+      "fontStyle": "italic"
     },
     {
       "type": "tag",
@@ -23,9 +21,7 @@
       "fontWeight": "lighter",
       "fontStyle": "line-through",
       "lightBgColor": "#fbeeee",
-      "darkBgColor": "#664d4d",
-      "_flyweightIdLight": 3,
-      "_flyweightIdDark": 4
+      "darkBgColor": "#664d4d"
     },
     {
       "type": "path",
@@ -36,8 +32,6 @@
       "lightColor": "#710468",
       "darkColor": "#e5c8f4",
       "lightBgColor": "#f29191",
-      "_flyweightIdLight": 5,
-      "_flyweightIdDark": 6,
       "hasBorder": true
     },
     {
@@ -48,8 +42,6 @@
       "darkColor": "#f46767",
       "lightBgColor": "#fdeded",
       "darkBgColor": "#fdcece",
-      "_flyweightIdLight": 7,
-      "_flyweightIdDark": 8,
       "hasBorder": true
     },
     {
@@ -60,9 +52,7 @@
       "lightColor": "#760b93",
       "darkColor": "#001414",
       "lightBgColor": "#c8f9cb",
-      "darkBgColor": "#94f0d4",
-      "_flyweightIdLight": 9,
-      "_flyweightIdDark": 10
+      "darkBgColor": "#94f0d4"
     },
     {
       "type": "tag",
@@ -71,9 +61,7 @@
       "fontWeight": "lighter",
       "lightColor": "#fa2983",
       "darkColor": "#8431aa",
-      "lightBgColor": "#cbfbeb",
-      "_flyweightIdLight": 11,
-      "_flyweightIdDark": 12
+      "lightBgColor": "#cbfbeb"
     },
     {
       "type": "tag",
@@ -84,9 +72,7 @@
       "lightBgColor": "#fffedb",
       "darkBgColor": "#5a4861",
       "fontWeight": "bold",
-      "fontStyle": "line-through",
-      "_flyweightIdLight": 13,
-      "_flyweightIdDark": 14
+      "fontStyle": "line-through"
     },
     {
       "type": "tag",
@@ -94,8 +80,6 @@
       "lightColor": "#6f1f93",
       "darkColor": "#f28cb8",
       "lightBgColor": "#e0d23e",
-      "_flyweightIdLight": 15,
-      "_flyweightIdDark": 16,
       "iconBefore": "🦄"
     },
     {
@@ -106,8 +90,6 @@
       "lightBgColor": "#d0f0f0",
       "fontWeight": "bold",
       "iconBefore": "🐕‍🦺",
-      "_flyweightIdLight": 17,
-      "_flyweightIdDark": 18,
       "hasBorder": true
     },
     {
@@ -115,8 +97,6 @@
       "value": "locked",
       "lightBgColor": "#dad8d8",
       "lightColor": "#1a8c18",
-      "_flyweightIdLight": 19,
-      "_flyweightIdDark": 20,
       "iconAfter": "🔓"
     },
     {
@@ -126,8 +106,6 @@
       "darkColor": "#f9c976",
       "fontWeight": "lighter",
       "iconAfter": "💡",
-      "_flyweightIdLight": 21,
-      "_flyweightIdDark": 22,
       "darkBgColor": "#637d08"
     },
     {
@@ -138,8 +116,6 @@
       "lightColor": "#3a1f93",
       "darkColor": "#a48cf2",
       "lightBgColor": "#fbddd5",
-      "_flyweightIdLight": 23,
-      "_flyweightIdDark": 24,
       "darkBgColor": "#008009"
     },
     {
@@ -151,50 +127,38 @@
       "fontStyle": "italic",
       "lightColor": "#7a1f93",
       "darkColor": "#dc8cf2",
-      "lightBgColor": "#bdc5e5",
-      "_flyweightIdLight": 25,
-      "_flyweightIdDark": 26
+      "lightBgColor": "#bdc5e5"
     },
     {
       "type": "tag",
       "value": "her",
       "iconBefore": "🦄",
       "lightColor": "#f73653",
-      "darkColor": "#f28c9c",
-      "_flyweightIdLight": 27,
-      "_flyweightIdDark": 28
+      "darkColor": "#f28c9c"
     },
     {
       "type": "tag",
       "value": "tof",
       "lightColor": "#1f9327",
-      "darkColor": "#b78cf2",
-      "_flyweightIdLight": 29,
-      "_flyweightIdDark": 30
+      "darkColor": "#b78cf2"
     },
     {
       "type": "tag",
       "value": "død",
-      "iconAfter": "✝️",
-      "_flyweightIdLight": 31,
-      "_flyweightIdDark": 32
+      "iconAfter": "✝️"
     },
     {
       "type": "tag",
       "value": "psykisk",
       "lightColor": "#fba209",
-      "darkColor": "#f5b505",
-      "_flyweightIdLight": 33,
-      "_flyweightIdDark": 34
+      "darkColor": "#f5b505"
     },
     {
       "type": "path",
       "value": "pdf",
       "iconBefore": "📈",
       "lightColor": "#aba503",
-      "darkColor": "#b45041",
-      "_flyweightIdLight": 35,
-      "_flyweightIdDark": 36
+      "darkColor": "#b45041"
     },
     {
       "type": "tag",
@@ -202,8 +166,6 @@
       "iconBefore": "lucide-airplay",
       "lightColor": "#931f74",
       "darkColor": "#f28cd7",
-      "_flyweightIdLight": 37,
-      "_flyweightIdDark": 38,
       "hasBorder": true,
       "iconAfter": "lucide-a-arrow-down"
     },
@@ -211,25 +173,19 @@
       "type": "tag",
       "value": "psyk",
       "lightColor": "#931f4a",
-      "darkColor": "#f28cb2",
-      "_flyweightIdLight": 39,
-      "_flyweightIdDark": 40
+      "darkColor": "#f28cb2"
     },
     {
       "type": "tag",
       "value": "ha",
       "lightColor": "#1f8f93",
-      "darkColor": "#8ceff2",
-      "_flyweightIdLight": 41,
-      "_flyweightIdDark": 42
+      "darkColor": "#8ceff2"
     },
     {
       "type": "tag",
       "value": "hds",
       "lightColor": "#bc3434",
       "darkColor": "#3271b3",
-      "_flyweightIdLight": 43,
-      "_flyweightIdDark": 44,
       "iconBefore": "lucide-stars",
       "lightBgColor": "#bfe274",
       "darkBgColor": "#96a013"
@@ -239,15 +195,8 @@
       "value": "him",
       "lightColor": "#1f9370",
       "darkColor": "#8cf2d4",
-      "_flyweightIdLight": 45,
-      "_flyweightIdDark": 46,
       "iconBefore": "lucide-arrow-big-left",
       "iconAfter": "lucide-settings"
     }
-  ],
-  "scl_value_10": "haha",
-  "scl_type_10": "attribute",
-  "scl_value_9": "d",
-  "scl_iconBefore_10": "😉",
-  "scl_lightColor_10": "#931f63"
+  ]
 }

@@ -54,7 +54,8 @@ export default class ResuperchargedLinks extends Plugin {
 		this.detectPluginCollisions();
 		
 		await this.loadSettings();
-		
+		document.body.toggleClass("scl-enable-folder-notes", Boolean(this.settings.enableFolderNotes));
+
 		this.settingTab = new SCLSettingTab(this.app, this);
 		this.addSettingTab(this.settingTab);
 
@@ -141,6 +142,7 @@ export default class ResuperchargedLinks extends Plugin {
 			purgeAndResetAllTabHeaders(this.app, this);
 		}
 		disconnectAllObservers(this);
+		document.body.removeClass("scl-enable-folder-notes");
 	}
 
 	public async loadSettings(): Promise<void> {

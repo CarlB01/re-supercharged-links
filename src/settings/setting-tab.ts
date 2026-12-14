@@ -57,7 +57,6 @@ export default class SCLSettingTab extends PluginSettingTab {
 
 	override getControlValue(key: string): unknown {
 		if (key === "scl_rules_search") return this.rulesSearchQuery;
-		
 		if (key === "enableTagChips") return this.plugin.settings.enableTagChips;
 		if (key === "enableFolderNotes") return this.plugin.settings.enableFolderNotes;
 		if (key === "getFromInlineField") return this.plugin.settings.getFromInlineField;
@@ -84,11 +83,15 @@ export default class SCLSettingTab extends PluginSettingTab {
 		} else if (key.startsWith("scl_")) {
 			this.handleRuleFieldUpdate(key, value);
 		} else {
-			this.handleGlobalSettingUpdate(key, value);
-			if (key === "enableTagChips" || key === "enableFolderNotes" || key === "getFromInlineField") {
-					this.plugin.cacheManager.bumpRuleConfigVersion();
-			}
+				this.handleGlobalSettingUpdate(key, value);
+				if (key === "enableTagChips" || key === "enableFolderNotes" || key === "getFromInlineField") {
+						this.plugin.cacheManager.bumpRuleConfigVersion();
+						if (key === "enableFolderNotes") {
+								document.body.toggleClass("scl-enable-folder-notes", Boolean(this.plugin.settings.enableFolderNotes));
+						}
+				}
 		}
+
 		await this.applyRuleMutationRefresh(silent);
 	}
 
@@ -251,9 +254,9 @@ export default class SCLSettingTab extends PluginSettingTab {
 						type: "group",
 						heading: "General Configurations",
 						items: [
-							{ name: "Style tag chips (a.tag)", desc: "Apply Supercharged styles to tag chips in supported views.", control: { type: "toggle", key: "enableTagChips" } },
-							{ name: "Folder notes", desc: "Apply note styles to folders when they contain a note with the same name (e.g. Folder/Folder.md).", control: { type: "toggle", key: "enableFolderNotes" } },
-							{ name: "Read inline fields", desc: "Enable Dataview inline field parsing.", control: { type: "toggle", key: "getFromInlineField" } }
+								{ name: "Style tag chips (a.tag)", desc: "Apply Supercharged styles to tag chips in supported views.", control: { type: "toggle", key: "enableTagChips" } },
+								{ name: "Folder notes", desc: "Mirror note styles onto matching parent folders (e.g. Folder/Folder.md), hide the duplicate file in the file explorer, and open it when clicking the folder name.", control: { type: "toggle", key: "enableFolderNotes" } },
+								{ name: "Read inline fields", desc: "Enable Dataview inline field parsing.", control: { type: "toggle", key: "getFromInlineField" } }
 						]
 					}
 				]

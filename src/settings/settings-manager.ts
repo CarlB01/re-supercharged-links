@@ -115,6 +115,15 @@ export async function loadAndSanitizeSettings(plugin: Plugin): Promise<{ setting
 			dataRepaired = true;
 		}
 
+		if (cleanRule["_flyweightIdLight"] !== undefined) {
+			delete cleanRule["_flyweightIdLight"];
+			dataRepaired = true;
+		}
+		if (cleanRule["_flyweightIdDark"] !== undefined) {
+			delete cleanRule["_flyweightIdDark"];
+			dataRepaired = true;
+		}
+
 		sanitizedSelectors.push(cleanRule);
 	}
 
@@ -187,6 +196,13 @@ export async function saveStrippedSettings(plugin: Plugin, settings: SCLSettings
 		// 🔑 THE ATOMIC PURGE: Ensure no legacy active rule UIDs leak onto the hard drive configuration files
 		if ("uid" in cleanRule) {
 			delete cleanRule["uid"];
+		}
+
+		if ("_flyweightIdLight" in cleanRule) {
+			delete cleanRule["_flyweightIdLight"];
+		}
+		if ("_flyweightIdDark" in cleanRule) {
+			delete cleanRule["_flyweightIdDark"];
 		}
 
 		strippedSelectors.push(cleanRule as unknown as CSSLink);

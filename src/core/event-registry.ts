@@ -1,6 +1,6 @@
 // src/core/event-registry.ts
 
-import { App, debounce, TFile, TAbstractFile, MarkdownPostProcessorContext, WorkspaceWindow, WorkspaceLeaf, FileView } from "obsidian";
+import { App, debounce, TFile, TAbstractFile, MarkdownPostProcessorContext, WorkspaceWindow, WorkspaceLeaf, FileView, Keymap } from "obsidian";
 import { ensureModalObserverForDocument, initModalObservers, initViewObservers } from "../observers/observer-engine";
 import { forceLivePreviewRefresh, updateElLinks, updateLeafTabHeader, updateVisibleLinks } from "../rendering/workspace-renderer";
 import ResuperchargedLinks from "./main";
@@ -117,5 +117,46 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 			forceLivePreviewRefresh(app);
 		});
 	});
+
+	// Åpne (eller opprett ved Cmd/Ctrl/Option+klikk) mappenotat (Folder/Folder.md) i filutforskeren
+	plugin.registerDomEvent(document, "click", (e: MouseEvent): void => {
+		if (!plugin.settings.enableFolderNotes) return;
+
+		const rawTarget: EventTarget | null = e.target;
+		if (!(rawTarget instanceof Node) || !rawTarget.instanceOf(HTMLElement)) return;
+
+		// Ikke overstyr klikk på selve utvidelsespilen
+		if (rawTarget.closest(".nav-folder-collapse-indicator") !== null) return;
+
+		const folderTitleEl: HTMLElement | null = rawTarget.closest<HTMLElement>(".nav-folder-title");
+		if (folderTitleEl === null) return;
+
+		const folderPath: string = folderTitleEl.getAttribute("data-path") ?? "";
+		if (folderPath.length === 0) return;
+
+		const slashIdx: number = folderPath.lastIndexOf("/");
+		const folderName: string = slashIdx !== -1 ? folderPath.slice(slashIdx + 1) : folderPath;
+		if (folderName.length === 0) return;
+
+		const notePath = `${folderPath}/${folderName}.md`;
+		const folderNoteFile: TFile | null = app.vault.getFileByPath(notePath);
+		const isMod: boolean = Boolean(Keymap.isModEvent(e));
+		const isAlt: boolean = e.altKey;
+
+		if (folderNoteFile !== null) {
+			void app.workspace.getLeaf(isMod).openFile(folderNoteFile);
+			return;
+		}
+
+		// Opprett nytt mappenotat hvis brukeren holder Cmd/Ctrl eller Option/Alt ved klikk på en mappe uten mappenotat
+		if (isMod || isAlt) {
+			e.preventDefault();
+			e.stopPropagation();
+			void app.vault.create(notePath, "").then((createdFile: TFile): void => {
+				void app.workspace.getLeaf(isMod).openFile(createdFile);
+			});
+		}
+	}, true);
+
 
 }
