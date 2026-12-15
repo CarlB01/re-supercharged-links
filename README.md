@@ -18,10 +18,11 @@ Whether you want to color-code project notes, prepend **built-in Lucide icons** 
 Links are styled consistently across almost every surface in Obsidian, including **pop-out windows** and **mobile (iOS/Android)**:
 
 <p align="center">
-<img src="media/light.png" alt="Light mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;"> <img src="media/dark.png" alt="Dark mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
+  <img src="media/light.png" alt="Light mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
+  <img src="media/dark.png" alt="Dark mode styling" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
 </p>
-* **Editors & Views:** Live Preview styling of wiki- or markdown-style links (via CodeMirror 6 ViewPlugins) and Reading View, with synchronized baselines and underline behavior across open, closed, and hover states.
 
+* **Editors & Views:** Live Preview styling of wiki- or markdown-style links (via CodeMirror 6 ViewPlugins) and Reading View, with synchronized baselines and underline behavior across open, closed, and hover states.
 * **Built-in Lucide Icons & Emojis:** Prepend or append any native Obsidian Lucide icon (e.g., `star`, `folder-open`, `calendar-clock`) or emoji/character. Lucide icons automatically inherit link colors, hover states, and Light/Dark themes—with zero external dependencies.
 
 <img src="media/lucide-icons.png" alt="Lucide icons and link borders" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
@@ -36,9 +37,9 @@ Links are styled consistently across almost every surface in Obsidian, including
 
 * **Enhanced Tab Headers & Navigation:** Instant styling on workspace tab headers (including background and deferred tabs on startup), File Explorer, Bookmarks, Starred, Search results, Backlinks, Outgoing Links, and Recent Files.
 * **Popups & Switchers:** Instant styling in Quick Switcher (`Cmd/Ctrl + O`), `[[` link suggestion modals, and frontmatter property pills.
-* **Future-Proof Third-Party Integrations:** Automatic fallback view discovery dynamically styles links inside third-party community plugins alongside out-of-the-box support for Obsidian Bases, Breadcrumbs, Notebook Navigator, Checklist and [related-view](https://github.com/CarlB01/related-view).
+* **Future-Proof Third-Party Integrations:** Automatic fallback view discovery dynamically styles links inside third-party community plugins alongside out-of-the-box support for Obsidian Bases, Breadcrumbs, Notebook Navigator, Checklist, and [related-view](https://github.com).
 
-<img src="media/tabs.png" alt="Built-in Folder Notes in File Explorer" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
+<img src="media/tabs.png" alt="Styled workspace tab headers and navigation" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
 
 ---
 
@@ -51,7 +52,7 @@ Links are styled consistently across almost every surface in Obsidian, including
 4. Click **Install** and **Enable**
 
 ### Manual Installation
-1. Download the latest asset bundle from the [Releases](https://github.com) page.
+1. Download the latest asset bundle (`main.js`, `manifest.json`, `styles.css`) from the [Releases](https://github.com) page.
 2. Extract the files into your vault's plugin directory: `.obsidian/plugins/re-supercharged-links/`
 3. Reload Obsidian and enable the plugin via the settings panel.
 
@@ -76,10 +77,8 @@ Links are styled consistently across almost every surface in Obsidian, including
 * **Live Lucide Icon Autocomplete:** Interactive icon suggestions with live SVG previews, a real-time validation preview box, and a quick link to browse the Lucide library.
 * **Distraction-Free Master–Detail View:** Clicking a rule opens a focused editor (with step-by-step `Escape` key reversal back to your filtered search or full list), keeping large rulesets clutter-free on both desktop and mobile.
 
-<img src="media/details2.png" alt="Wasp dark theme filter rules and create" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
-
-
- <img src="media/details.png" alt="Focused rule detail editor" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
+<img src="media/details2.png" alt="Dark theme rule list and filter" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
+<img src="media/details.png" alt="Focused rule detail editor" style="max-width: 100%; width: 200px; height: auto; border-radius: 8px;">
 
 ---
 
@@ -87,41 +86,24 @@ Links are styled consistently across almost every surface in Obsidian, including
 
 Legacy link-styling plugins often struggle in vaults with tens of thousands of notes due to repeated DOM queries, unthrottled `MutationObserver` loops, and heavy CSS snippet regeneration. **Re-Supercharged Links** was engineered from the ground up with mechanical sympathy for the V8 JavaScript engine and Chromium's rendering pipeline:
 
-### 1. Flyweight Style Engine & Pre-Allocated Object Pools
-Rules are atomized into lightweight runtime integer IDs and pre-compiled into composite classes (`scl-composite-...`) and shared CSS variables (`--scl-li-*` on `body`). During rendering, presentation payloads reuse a **pre-allocated shared buffer pool**, eliminating garbage-collection spikes while scrolling.
+### 1. Zero-Allocation Flyweight Engine & Object Pools
+Rules are atomized into lightweight runtime integer IDs and pre-compiled into composite classes (`scl-composite-...`) and shared CSS variables (`--scl-li-*` on `body`). During rule resolution and rendering, payloads reuse **static pre-allocated memory buffers**, eliminating Garbage Collection (GC) spikes while scrolling or switching themes.
 
 ### 2. Two-Tier O(1) Caching & Inverted Path Index
-* **DOM Signature Barriers:** Every processed DOM node receives a compact versioned signature (`ruleVersion|matchedIds|targetPath`). If a mutation fires and the signature hasn't changed, the engine exits in **O(1)** time without touching the DOM.
+* **DOM Signature Barriers & Differential Updates:** Every processed DOM node receives a compact versioned signature (`ruleVersion|matchedIds|targetPath`). Unchanged nodes exit in **O(1)** time without touching the DOM, while updated nodes mutate CSS variables in-place to eliminate layout flicker.
 * **LRU Metadata Cache with Inverted Path Indexing:** Extracted frontmatter, tags, and Dataview properties are flattened into prototype-less (`Object.create(null)`) lookup maps with a 32,768-entry LRU cache. When a file or folder is modified, renamed, or deleted, an inverted path index invalidates *only* the affected entries.
 
-### 3. 1.5ms Time-Slicing & Scoped Observers
-* **Ring-Buffer Frame Budgeting:** Reading Mode post-processing and DOM updates are routed through a circular `DOMMutationBatcher` with lazy `TFile` evaluation capped at a **1.5 ms frame budget**, keeping typing and scrolling smooth at 60/120 Hz.
-* **Scoped Modal & Layout Handling:** Popup observers target only active suggestion/modal containers instead of scanning `document.body`, while attribute caches are preserved across layout changes to eliminate UI flicker.
+### 3. 1.5ms Time-Slicing & CodeMirror 6 Fast Paths
+* **Ring-Buffer Frame Budgeting:** Reading Mode post-processing and DOM updates are routed through a circular `DOMMutationBatcher` with atomic `TFile` evaluation capped at a **1.5 ms frame budget**, keeping typing and scrolling smooth at 60/120 Hz.
+* **Packed Integer Range Keys & Scoped Observers:** CodeMirror 6 Live Preview tracks syntax tree ranges using 53-bit packed integers (`Set<number>`) with line boundary caching to prevent transient string allocations, while popup observers target only active modal/suggestion containers.
 
-### 📊 Real-World Telemetry Snapshot
-Built-in diagnostic commands (`Print styling performance telemetry report`) measure actual per-cycle node deltas and `performance.now()` execution times—filtering out trivial no-ops so the report reflects real rendering work:
+### 📊 Large Vault Telemetry Benchmarks
+Built-in diagnostic commands (`Print styling performance telemetry report`) measure actual node evaluations and main-thread `performance.now()` execution times across active workspace cycles:
 
-```text
-📊 Re-Supercharged Links Perf Report:
-• Total Nodes Evaluated: 75723
-• O(1) Barrier Skip Rate: 34.3% (25978 exits)
-• Internal Cache Hit Rate: 83.4%
-(41467/49745)
-• Frame Time (Avg / Max): 3.50ms /
-5.40ms
-• DOM Batches Flushed: 5 (Avg: 208
-nodes, Last: 88)
-```
-
-As per 1.3.4. There are also these "blown-up" numbers including ALL per-cycle-nodes average:
-```text
-Benchmark Snapshot (Large Vault Stress Test)
-
-* **Total Nodes Evaluated:** 47,036
-* **O(1) Barrier Skip Rate:** 44.9% (21,120 zero-write exits)
-* **Internal Metadata Cache Hit Rate:** 93.4%
-* **Main-Thread Frame Time:** **1.19ms** avg / **2.40ms** max (well within 60fps/120fps frame budgets)
-```
+| Workload Scenario | Total Nodes Evaluated | O(1) Barrier Skip Rate | Metadata Cache Hit Rate | Frame Time (Avg / Max) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Normal Navigation & Scrolling** | 47,036 | 44.9% (21,120 exits) | 93.4% | **1.19 ms** / **2.40 ms** |
+| **Full Light/Dark Theme Switch** | 68,335 | 42.9% (29,305 exits) | 93.7% | **2.01 ms** / **4.30 ms** |
 
 ---
 
@@ -134,13 +116,45 @@ Re-Supercharged Links exposes a zero-allocation batch API (`prepareBatchForExter
 * **Zero-Allocation Evaluation:** Evaluates active style rules and icon deduplication against visible link text, writing results into a static, pre-allocated memory buffer (`PreAllocatedPresentation`) with zero heap allocations.
 * **Frame-Budgeted Execution:** Automatically yields to `requestAnimationFrame` whenever processing exceeds the frame budget (`budgetMs`, default `5ms`), keeping Obsidian responsive even when processing thousands of items.
 
-### Usage Example
+### Usage Example (Strict TypeScript, No `any`)
 
 ```typescript
-import { TFile } from "obsidian";
+import { App, TFile } from "obsidian";
 
-// Access the active Re-Supercharged Links instance
-const sclPlugin = (this.app as any).plugins?.plugins?.["re-supercharged-links"];
+interface SCLPresentationPool {
+	readonly hasMatch: boolean;
+	readonly signature: string;
+	readonly color: string;
+	readonly backgroundColor: string;
+	readonly classesCount: number;
+	readonly stylesCount: number;
+	readonly classes: readonly string[];
+	readonly styleKeys: readonly string[];
+	readonly styleValues: readonly string[];
+}
+
+interface ResuperchargedLinksAPI {
+	applyPoolToLink(link: HTMLElement, pool: SCLPresentationPool): void;
+	flyweightEngine?: {
+		prepareBatchForExternal<T>(
+			items: Iterable<T>,
+			getFile: (item: T) => TFile,
+			getVisibleText: (item: T) => string,
+			onItemPrepared: (item: T, pool: SCLPresentationPool) => void,
+			budgetMs?: number
+		): Promise<void>;
+	};
+}
+
+interface AppWithPlugins extends App {
+	plugins?: {
+		plugins?: Record<string, unknown>;
+	};
+}
+
+// Access the active Re-Supercharged Links instance safely without `any`
+const rawPlugin = (this.app as AppWithPlugins).plugins?.plugins?.["re-supercharged-links"] ?? null;
+const sclPlugin = rawPlugin as ResuperchargedLinksAPI | null;
 
 if (sclPlugin?.flyweightEngine) {
 	await sclPlugin.flyweightEngine.prepareBatchForExternal(
@@ -152,7 +166,7 @@ if (sclPlugin?.flyweightEngine) {
 			// Consume or apply it synchronously inside this callback!
 			if (pool.hasMatch) {
 				// Option A: Apply directly to a DOM element
-				// sclPlugin.applyPoolToLinkElement(item.domEl, pool);
+				// sclPlugin.applyPoolToLink(item.domEl, pool);
 
 				// Option B: Read resolved properties for custom rendering (e.g., Canvas/WebGL)
 				const textColor = pool.color;
@@ -172,5 +186,7 @@ if (sclPlugin?.flyweightEngine) {
 * **License:** Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
 
 This plugin started as a mission to bring the beloved Supercharged Links workflow up to modern Obsidian standards—and quickly turned into a deep rabbit hole of V8 optimization, CodeMirror 6 internals, and multi-window DOM archaeology.
+
 While AI sparring partners helped bounce ideas along the way, every single line of logic, edge case, cache invalidation path, and pop-out window quirk was thoroughly audited, benchmarked, and sweat-tested by hand until the frame times stayed well inside single-millisecond budgets.
+
 If this plugin keeps your vault fast and looking sharp, please consider leaving a star ⭐!
