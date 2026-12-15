@@ -7,6 +7,10 @@ import { DataviewAPI, getDataviewApiInstance } from "./obsidian-framework-bridge
 
 export type AttrCache = Map<string, Record<string, string>>;
 
+const REUSABLE_SEEN_TAGS: Set<string> = new Set<string>();
+const REUSABLE_RAW_VALUES: Record<string, string> = Object.create(null) as Record<string, string>;
+const REUSABLE_FOUND_KEYS: string[] = [];
+
 let cachedDvApi: DataviewAPI | null = null;
 
 /**
@@ -30,7 +34,7 @@ function getDataviewApi(app: App): DataviewAPI | null {
 
 /**
  * Gathers and compiles all targeted user metadata attributes synchronously from a document instance.
- * Optimized with extreme mechanical sympathy for V8 engine execution and zero internal array allocation.
+ * Optimized with mechanical sympathy for V8 execution and zero transient buffer allocations.
  */
 export function fetchTargetAttributesSync(
 	app: App,
@@ -38,33 +42,29 @@ export function fetchTargetAttributesSync(
 	dest: TFile,
 	addDataHref: boolean
 ): Record<string, string> {
-	const rawProps: Record<string, string> = Object.create(null) as Record<string, string>;
-	
+	const hyphenatedProps: Record<string, string> = Object.create(null) as Record<string, string>;
+
 	const pluginInstance: ResuperchargedLinks | null = plugin ?? null;
-	if (pluginInstance === null || !pluginInstance.settings) return rawProps;
+	if (pluginInstance === null || !pluginInstance.settings) return hyphenatedProps;
 
 	const settings = pluginInstance.settings;
 	const cache = app.metadataCache.getFileCache(dest) ?? null;
-	if (cache === null) return rawProps;
+	if (cache === null) return hyphenatedProps;
 
 	const activeAttributes: string[] = pluginInstance.flyweightEngine.activeAttributesArray;
 	const activeAttrsLen = activeAttributes.length;
-	
-	// 🔥 Pre-allokert indeks-tracker på stakken (ingen heap-allokering) for å unngå Object.keys()
-	// Størrelsen er maksimalt antall overvåkede attributter
-	const foundKeys: string[] = []; 
-	let foundKeysCount = 0;
 
+	REUSABLE_SEEN_TAGS.clear();
+	let foundKeysCount = 0;
 	let compiledTags = "";
-	const seenTagsSet: Set<string> = new Set<string>();
 
 	// 1. Frontmatter
 	if (cache.frontmatter !== null && cache.frontmatter !== undefined && activeAttrsLen > 0) {
 		const fm = cache.frontmatter as Record<string, unknown>;
-		
+
 		for (let i = 0; i < activeAttrsLen; i++) {
-			const attribute = activeAttributes[i];
-			if (attribute === undefined) continue;
+			const attribute = activeAttributes[i] ?? null;
+			if (attribute === null) continue;
 
 			const value: unknown = fm[attribute] ?? null;
 			if (value === null) continue;
@@ -74,15 +74,14 @@ export function fetchTargetAttributesSync(
 				const fmTagsLen = frontmatterTags.length;
 				for (let j = 0; j < fmTagsLen; j++) {
 					const t: string | null = frontmatterTags[j] ?? null;
-					if (t !== null && t.length > 0 && !seenTagsSet.has(t)) {
-						seenTagsSet.add(t);
+					if (t !== null && t.length > 0 && !REUSABLE_SEEN_TAGS.has(t)) {
+						REUSABLE_SEEN_TAGS.add(t);
 						compiledTags += (compiledTags.length === 0 ? "" : " ") + t;
 					}
 				}
 			} else {
-				rawProps[attribute] = String(value);
-				// Registrer at denne nøkkelen faktisk eksisterer på objektet
-				foundKeys[foundKeysCount++] = attribute;
+				REUSABLE_RAW_VALUES[attribute] = String(value);
+				REUSABLE_FOUND_KEYS[foundKeysCount++] = attribute;
 			}
 		}
 	}
@@ -97,51 +96,45 @@ export function fetchTargetAttributesSync(
 			const cacheTagsLen = cacheTags.length;
 			for (let k = 0; k < cacheTagsLen; k++) {
 				const cleanCacheTag: string | null = cacheTags[k] ?? null;
-				if (cleanCacheTag !== null && cleanCacheTag.length > 0 && !seenTagsSet.has(cleanCacheTag)) {
-					seenTagsSet.add(cleanCacheTag);
+				if (cleanCacheTag !== null && cleanCacheTag.length > 0 && !REUSABLE_SEEN_TAGS.has(cleanCacheTag)) {
+					REUSABLE_SEEN_TAGS.add(cleanCacheTag);
 					compiledTags += (compiledTags.length === 0 ? "" : " ") + cleanCacheTag;
 				}
 			}
 		}
 	}
 
-	// Faste strukturer som vi vet formen på
-	if (compiledTags.length > 0) rawProps.tags = compiledTags;
-	if (addDataHref) rawProps["data-href"] = dest.basename;
-	rawProps.path = dest.path;
-
-	// 3. Dataview Inline
+	// 3. Dataview Inline Fields
 	if (settings.getFromInlineField) {
 		const api: DataviewAPI | null = getDataviewApi(app);
 		if (api !== null) {
 			const page: Record<string, unknown> | null = api.page(dest.path) ?? null;
 			if (page !== null) {
 				for (let i = 0; i < activeAttrsLen; i++) {
-					const field = activeAttributes[i];
-					if (field === undefined) continue;
+					const field = activeAttributes[i] ?? null;
+					if (field === null) continue;
 
-					// Unngå dobbeltlagring hvis feltet allerede ble plukket opp i frontmatter
-					if (rawProps[field] !== undefined) continue;
+					// Skip if already resolved from frontmatter
+					if (REUSABLE_RAW_VALUES[field] !== undefined) continue;
 
 					const value: unknown = page[field] ?? null;
 					if (value !== null) {
-						rawProps[field] = String(value);
-						foundKeys[foundKeysCount++] = field;
+						REUSABLE_RAW_VALUES[field] = String(value);
+						REUSABLE_FOUND_KEYS[foundKeysCount++] = field;
 					}
 				}
 			}
 		}
 	}
 
-	// 4. 🔥 HIGH-PERFORMANCE FLATTENING USING POPULATED INDEX ONLY
-	// Vi oppretter et rent objekt uten prototype for maksimal V8 O(1) lookup-hastighet
-	const hyphenatedProps: Record<string, string> = Object.create(null) as Record<string, string>;
-
-	// Først: Prosesser KUN de dynamiske nøklene vi vet vi faktisk har funnet
+	// 4. Populate final prototype-less object using only discovered keys, then clear staging slots
 	for (let i = 0; i < foundKeysCount; i++) {
-		const key = foundKeys[i];
-		if (key !== undefined) {
-			const value = rawProps[key];
+		const key = REUSABLE_FOUND_KEYS[i] ?? null;
+		if (key !== null) {
+			const value = REUSABLE_RAW_VALUES[key];
+			delete REUSABLE_RAW_VALUES[key];
+			REUSABLE_FOUND_KEYS[i] = "";
+
 			if (value !== undefined) {
 				const cleanKey: string = cleanAttributeKey(key);
 				if (cleanKey.length > 0) {
@@ -151,27 +144,24 @@ export function fetchTargetAttributesSync(
 		}
 	}
 
-	// Deretter: Dytt inn de faste feltene direkte (V8 elsker faste feltbaner)
-	if (rawProps.tags !== undefined) hyphenatedProps.tags = rawProps.tags;
-	if (rawProps["data-href"] !== undefined) hyphenatedProps["data-href"] = rawProps["data-href"];
-	hyphenatedProps.path = rawProps.path; // Alltid definert
+	if (compiledTags.length > 0) hyphenatedProps.tags = compiledTags;
+	if (addDataHref) hyphenatedProps["data-href"] = dest.basename;
+	hyphenatedProps.path = dest.path;
 
 	return hyphenatedProps;
 }
-
 
 export function fetchTargetAttributesCached(
 	app: App,
 	plugin: ResuperchargedLinks,
 	dest: TFile,
-	cache: AttrCache 
+	cache: AttrCache
 ): Record<string, string> {
-	const ruleConfigVersion: number = typeof plugin.cacheManager.getRuleConfigVersion === "function" ? plugin.cacheManager.getRuleConfigVersion() : 0;
+	const ruleConfigVersion: number = plugin.cacheManager.getRuleConfigVersion();
 	const normalizedPath: string = normalizeCachePath(dest.path);
-	
+
 	// Pure file tracking independent of layout context
 	const cleanKey: string = `${ruleConfigVersion}-${normalizedPath}`;
-	
 	const hit: Record<string, string> | null = cache.get(cleanKey) ?? null;
 
 	if (hit !== null) {
@@ -188,15 +178,12 @@ export function fetchTargetAttributesCached(
 		tracker.logMiss();
 	}
 
-	// Fetch pure metadata (always call sync without addDataHref payload inside)
+	// Fetch pure metadata (always invoke sync without addDataHref payload inside)
 	const resolved: Record<string, string> = fetchTargetAttributesSync(app, plugin, dest, false);
-	
+
 	cache.set(cleanKey, resolved);
 	plugin.cacheManager.touchAttrCacheKey(cleanKey);
-	
-	if (plugin.cacheManager !== null) {
-		plugin.cacheManager.registerIndexedKey(normalizedPath, cleanKey);
-	}
+	plugin.cacheManager.registerIndexedKey(normalizedPath, cleanKey);
 
 	return resolved;
 }

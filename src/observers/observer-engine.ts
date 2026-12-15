@@ -37,6 +37,11 @@ const EXCLUDED_FALLBACK_VIEW_TYPES = new Set([
 	"bases"
 ]);
 
+const collapsibleFilteredViews: Set<string> = new Set<string>();
+
+const REUSABLE_SCOPED_CONTAINERS: Set<HTMLElement> = new Set<HTMLElement>();
+const REUSABLE_DIRECT_TARGETS: HTMLElement[] = [];
+
 export function registerFallbackViewObservers(plugin: ResuperchargedLinks): void {
 	const selector = "a.internal-link[data-href], span.internal-link[data-href]";
 
@@ -53,31 +58,38 @@ export function registerFallbackViewObservers(plugin: ResuperchargedLinks): void
 }
 
 /**
- * Oppdaterer alle registrerte sidepaneler (Backlinks, Search, Checklist osv.)
- * når brukeren endrer stilregler i Settings eller bytter mellom lys og mørk modus.
+ * Refreshes all registered side panels (Backlinks, Outgoing Links, Search, File Explorer, etc.)
+ * whenever style rules are modified in Settings or when toggling between light and dark themes.
+ *
+ * @remarks
+ * Unlike main editor leaves, side panel containers are intentionally refreshed even when
+ * currently hidden in a background tab (`offsetParent === null`). Side panels contain relatively
+ * few DOM nodes and often do not re-render when switched to, so updating them eagerly prevents
+ * stale link styles while relying on `O(1)` signature barrier skips to avoid redundant writes.
  */
 export function refreshAllRegisteredViews(plugin: ResuperchargedLinks): number {
 	let count = 0;
-	const activeObservers = plugin.observers || [];
+	const activeObservers = plugin.observers;
 	const seenContainers = new Set<string>();
 
 	for (let i = 0; i < activeObservers.length; i++) {
-		const entry = activeObservers[i];
-		if (!entry) continue;
+		const entry = activeObservers[i] ?? null;
+		if (entry === null) continue;
 
 		const viewType = entry[1];
 		const selector = entry[2];
-		if (!viewType || !selector) continue;
+		if (viewType.length === 0 || selector.length === 0) continue;
 
 		const dedupeKey = `${viewType}|${selector}`;
 		if (seenContainers.has(dedupeKey)) continue;
 		seenContainers.add(dedupeKey);
 
-		const leaves = plugin.app.workspace.getLeavesOfType(viewType) ?? [];
+		const filterCollapsible = collapsibleFilteredViews.has(dedupeKey);
+		const leaves = plugin.app.workspace.getLeavesOfType(viewType);
 		for (let j = 0; j < leaves.length; j++) {
 			const container = leaves[j]?.view?.containerEl ?? null;
 			if (container !== null && container.isConnected) {
-				count += updateContainer(container, plugin, selector);
+				count += updateContainer(container, plugin, selector, filterCollapsible);
 			}
 		}
 	}
@@ -128,7 +140,7 @@ export function initViewObservers(plugin: ResuperchargedLinks): void {
 		registerViewType("notebook-navigator", plugin, "span.nn-shortcut-label");
 		registerViewType("notebook-navigator", plugin, "div.nn-file-name");
 	}
-	// 3. Automatisk fallback for alle andre tredjeparts sidepaneler med standard lenker (Checklist osv.)
+	// Automatic fallback for third-party side panels using standard link elements (e.g., Checklist)
 	registerFallbackViewObservers(plugin);
 }
 
@@ -139,7 +151,7 @@ export function registerViewType(
 	updateDynamic = false,
 	filterCollapsible = false
 ): boolean {
-	const leaves: WorkspaceLeaf[] = plugin.app.workspace.getLeavesOfType(viewTypeName) ?? [];
+	const leaves: WorkspaceLeaf[] = plugin.app.workspace.getLeavesOfType(viewTypeName);
 	const leavesCount = leaves.length;
 	let registeredNew = false;
 
@@ -153,17 +165,26 @@ export function registerViewType(
 
 		const reg: Map<string, MutationObserver> | null = observerRegistry.get(container) ?? null;
 		if (reg !== null && reg.has(observerKey)) {
-			// Sørg for at plugin.observers likevel kjenner til denne visningen etter hot-reload
-			const alreadyTracked = plugin.observers.some(
-				(entry) => entry[1] === viewTypeName && entry[2] === selector
-			);
+			// Ensure plugin.observers still tracks this view after hot-reload
+			let alreadyTracked = false;
+			for (let j = 0; j < plugin.observers.length; j++) {
+				const entry = plugin.observers[j] ?? null;
+				if (entry !== null && entry[1] === viewTypeName && entry[2] === selector) {
+					alreadyTracked = true;
+					break;
+				}
+			}
 			if (!alreadyTracked) {
-				const existingObs = reg.get(observerKey);
-				if (existingObs) {
+				const existingObs: MutationObserver | null = reg.get(observerKey) ?? null;
+				if (existingObs !== null) {
 					plugin.observers.push([existingObs, viewTypeName, selector]);
 				}
 			}
 			continue;
+		}
+
+		if (filterCollapsible) {
+			collapsibleFilteredViews.add(`${viewTypeName}|${selector}`);
 		}
 
 		if (updateDynamic) {
@@ -206,8 +227,8 @@ export function initModalObservers(plugin: ResuperchargedLinks, doc: Document): 
 	const ObserverCtor = doc.defaultView?.MutationObserver ?? window.MutationObserver;
 	const observer: MutationObserver = new ObserverCtor((records: MutationRecord[]): void => {
 		const recordsCount = records.length;
-		const scopedContainers: Set<HTMLElement> = new Set<HTMLElement>();
-		const directTargets: HTMLElement[] = [];
+		REUSABLE_SCOPED_CONTAINERS.clear();
+		REUSABLE_DIRECT_TARGETS.length = 0;
 
 		for (let i = 0; i < recordsCount; i++) {
 			const mutation: MutationRecord | null = records[i] ?? null;
@@ -230,45 +251,44 @@ export function initModalObservers(plugin: ResuperchargedLinks, doc: Document): 
 				if (hasRelevantAddition && isHtmlElement(mutation.target)) {
 					const directScope: HTMLElement | null = mutation.target.closest<HTMLElement>(MODAL_SCOPE_SELECTOR);
 					if (directScope !== null) {
-						scopedContainers.add(directScope);
+						REUSABLE_SCOPED_CONTAINERS.add(directScope);
 					} else {
-						// Ny popup/modal lagt direkte inn på document.body (f.eks. ved "[[")
+						// New popup/modal attached directly to document.body (e.g., typing "[[")
 						for (let j = 0; j < addedLen; j++) {
 							const node = mutation.addedNodes[j] ?? null;
 							if (node !== null && node.nodeType === 1) {
 								const el = node as HTMLElement;
 								if (el.matches(MODAL_SCOPE_SELECTOR)) {
-									scopedContainers.add(el);
+									REUSABLE_SCOPED_CONTAINERS.add(el);
 								} else {
 									const nestedScope = el.querySelector<HTMLElement>(MODAL_SCOPE_SELECTOR);
 									if (nestedScope !== null) {
-										scopedContainers.add(nestedScope);
+										REUSABLE_SCOPED_CONTAINERS.add(nestedScope);
 									}
 								}
 							}
 						}
 					}
 				}
-
 			} else if (mutation.type === "attributes" && isHtmlElement(mutation.target)) {
 				const targetEl = mutation.target;
 				if (
 					targetEl.classList.contains("multi-select-pill-content") ||
 					targetEl.classList.contains("metadata-link-inner")
 				) {
-					directTargets.push(targetEl);
+					REUSABLE_DIRECT_TARGETS.push(targetEl);
 				}
 			}
 		}
 
-		if (scopedContainers.size === 0 && directTargets.length === 0) return;
+		if (REUSABLE_SCOPED_CONTAINERS.size === 0 && REUSABLE_DIRECT_TARGETS.length === 0) return;
 
-		if (directTargets.length > 0) {
+		if (REUSABLE_DIRECT_TARGETS.length > 0) {
 			const fallbackRoot = doc.body ?? rootTarget;
-			updateContainer(fallbackRoot, plugin, MODAL_PROPERTY_SELECTOR, false, directTargets);
+			updateContainer(fallbackRoot, plugin, MODAL_PROPERTY_SELECTOR, false, REUSABLE_DIRECT_TARGETS);
 		}
 
-		for (const container of scopedContainers) {
+		for (const container of REUSABLE_SCOPED_CONTAINERS) {
 			if (container.isConnected) {
 				if (container.matches(".suggestion-container, .prompt")) {
 					updateContainer(container, plugin, MODAL_PROPERTY_SELECTOR);
@@ -279,7 +299,6 @@ export function initModalObservers(plugin: ResuperchargedLinks, doc: Document): 
 				}
 			}
 		}
-
 	});
 
 	observer.observe(rootTarget, config);
@@ -362,9 +381,12 @@ function watchContainer(
 	}
 }
 
+const REUSABLE_DELTA_ELEMENTS: HTMLElement[] = [];
+
 /**
- * High-performance progressive element observer for intense layout surfaces like Databaser/Bases.
- * Extracts specific mutated DOM nodes directly and schedules updates smoothly via requestAnimationFrame.
+ * High-performance progressive element observer for dynamic layout surfaces such as
+ * Backlinks, Outgoing Links, and Bases. Extracts newly added DOM nodes directly and
+ * schedules targeted updates smoothly via requestAnimationFrame.
  */
 function watchContainerDynamic(
 	viewType: string,
@@ -378,7 +400,7 @@ function watchContainerDynamic(
 	const ObserverCtor = container.ownerDocument.defaultView?.MutationObserver ?? window.MutationObserver;
 	const observer: MutationObserver = new ObserverCtor((records: MutationRecord[]): void => {
 		const recordsCount = records.length;
-		const deltaElements: HTMLElement[] = [];
+		REUSABLE_DELTA_ELEMENTS.length = 0;
 
 		for (let i = 0; i < recordsCount; i++) {
 			const m: MutationRecord | null = records[i] ?? null;
@@ -389,17 +411,17 @@ function watchContainerDynamic(
 					if (node !== null && node.nodeType === 1) {
 						const el = node as HTMLElement;
 						if (el.matches(selector)) {
-							deltaElements.push(el);
+							REUSABLE_DELTA_ELEMENTS.push(el);
 						} else {
-							const matches: NodeListOf<Element> | HTMLElement[] = typeof el.findAll === "function" 
-								? (el.findAll(selector) ?? []) 
+							const matches: NodeListOf<Element> | HTMLElement[] = typeof el.findAll === "function"
+								? (el.findAll(selector) ?? [])
 								: el.querySelectorAll(selector);
-								
+
 							const matchesCount: number = matches.length;
 							for (let k = 0; k < matchesCount; k++) {
 								const matchedChild: HTMLElement | null = (matches[k] as HTMLElement) ?? null;
 								if (matchedChild !== null && matchedChild.nodeType === 1) {
-									deltaElements.push(matchedChild);
+									REUSABLE_DELTA_ELEMENTS.push(matchedChild);
 								}
 							}
 						}
@@ -407,11 +429,12 @@ function watchContainerDynamic(
 				}
 			}
 		}
-		
-		if (deltaElements.length === 0) return;
 
+		if (REUSABLE_DELTA_ELEMENTS.length === 0) return;
+
+		const batchSnapshot: HTMLElement[] = REUSABLE_DELTA_ELEMENTS.slice();
 		scheduleContainerUpdate(container, (): void => {
-			updateContainer(container, plugin, selector, false, deltaElements);
+			updateContainer(container, plugin, selector, false, batchSnapshot);
 		});
 	});
 
@@ -456,6 +479,7 @@ export function disconnectAllObservers(plugin: ResuperchargedLinks): void {
 	
 	plugin.observers = [];
 	plugin.modalObservers = [];
+	collapsibleFilteredViews.clear();
 }
 
 export function removeStylingFromViews(plugin: ResuperchargedLinks): void {

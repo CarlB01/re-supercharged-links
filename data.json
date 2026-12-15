@@ -10,7 +10,8 @@
       "lightColor": "#5773ff",
       "darkColor": "#a9b6f9",
       "fontWeight": "lighter",
-      "fontStyle": "italic"
+      "fontStyle": "italic",
+      "iconAfter": "lucide-a-arrow-down"
     },
     {
       "type": "tag",

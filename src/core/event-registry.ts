@@ -36,7 +36,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 		}
 	}));
 
-	// Oppdater fanetittel umiddelbart når en fil åpnes i en eksisterende fane
+	// Update tab header immediately when a file opens in an existing leaf
 	plugin.registerEvent(app.workspace.on("file-open", (file: TFile | null): void => {
 		if (!app.workspace.layoutReady || file === null) return;
 		app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
@@ -56,12 +56,17 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 		if (!app.workspace.layoutReady || leaf === null) return;
 		updateLeafTabHeader(app, plugin, null, leaf);
 
-		const leafDoc = leaf.view?.containerEl?.ownerDocument;
-		if (leafDoc !== undefined && leafDoc !== null && leafDoc !== document) {
+		// Sweep newly activated tab in case its body was skipped while hidden in the background
+		const viewFile: unknown = "file" in leaf.view ? (leaf.view as { file?: unknown }).file : null;
+		if (viewFile instanceof TFile) {
+			updateVisibleLinks(app, plugin, { paths: new Set([viewFile.path]), prefixes: new Set() });
+		}
+
+		const leafDoc: Document | null = leaf.view?.containerEl?.ownerDocument ?? null;
+		if (leafDoc !== null && leafDoc !== document) {
 			ensureModalObserverForDocument(plugin, leafDoc);
 		}
 	}));
-
 
 	plugin.registerEvent(app.vault.on("rename", (file: TAbstractFile, oldPath: string): void => {
 		plugin.cacheManager.processPathMutation(oldPath);
@@ -88,7 +93,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 		plugin.cacheManager.triggerScheduleRefresh();
 	}));
 
-	// handle light/dark mode changes
+	// Handle light/dark mode changes
 	const handleThemeChangeDebounced = debounce((): void => {
 		if (!app.workspace.layoutReady) return;
 		plugin.flyweightEngine.syncThemeMode();
@@ -101,7 +106,6 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 		}
 	}, 60, true);
 
-		// handle light/dark mode changes
 	plugin.registerEvent(app.workspace.on("css-change", (): void => {
 		handleThemeChangeDebounced();
 	}));
@@ -112,23 +116,23 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 
 		window.requestAnimationFrame((): void => {
 			plugin.flyweightEngine.syncThemeMode();
-			plugin.cacheManager.clearAttrCycleCache();
 			updateVisibleLinks(app, plugin);
 			forceLivePreviewRefresh(app);
 		});
 	});
 
-	// Åpne (eller opprett ved Cmd/Ctrl/Option+klikk) mappenotat (Folder/Folder.md) i filutforskeren
+	// Open (or create on Cmd/Ctrl/Option+click) folder note (Folder/Folder.md) in the file explorer
 	plugin.registerDomEvent(document, "click", (e: MouseEvent): void => {
 		if (!plugin.settings.enableFolderNotes) return;
 
 		const rawTarget: EventTarget | null = e.target;
-		if (!(rawTarget instanceof Node) || !rawTarget.instanceOf(HTMLElement)) return;
+		if (rawTarget === null || (rawTarget as Node).nodeType !== 1) return;
+		const targetEl = rawTarget as HTMLElement;
 
-		// Ikke overstyr klikk på selve utvidelsespilen
-		if (rawTarget.closest(".nav-folder-collapse-indicator") !== null) return;
+		// Do not override clicks on the folder collapse arrow
+		if (targetEl.closest(".nav-folder-collapse-indicator") !== null) return;
 
-		const folderTitleEl: HTMLElement | null = rawTarget.closest<HTMLElement>(".nav-folder-title");
+		const folderTitleEl: HTMLElement | null = targetEl.closest<HTMLElement>(".nav-folder-title");
 		if (folderTitleEl === null) return;
 
 		const folderPath: string = folderTitleEl.getAttribute("data-path") ?? "";
@@ -148,7 +152,7 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 			return;
 		}
 
-		// Opprett nytt mappenotat hvis brukeren holder Cmd/Ctrl eller Option/Alt ved klikk på en mappe uten mappenotat
+		// Create a new folder note if holding Cmd/Ctrl or Option/Alt on a folder without one
 		if (isMod || isAlt) {
 			e.preventDefault();
 			e.stopPropagation();
@@ -157,6 +161,4 @@ export function registerPluginEvents(app: App, plugin: ResuperchargedLinks): voi
 			});
 		}
 	}, true);
-
-
 }

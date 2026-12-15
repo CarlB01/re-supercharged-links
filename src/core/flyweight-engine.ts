@@ -317,8 +317,9 @@ export class FlyweightEngine {
 	}
 
 	/**
-	 * Varmer opp cachen for en TFile, kjører regelmotor + ikon-deduplisering mot visibleText,
-	 * og returnerer pekeren til den statiske SHARED_PRESENTATION_POOL uten heap-allokering.
+	 * Pre-warms the attribute cache for a target TFile, evaluates active rules and icon
+	 * deduplication against visibleText, and returns a pointer to the static
+	 * SHARED_PRESENTATION_POOL without heap allocations.
 	 */
 	public prepareLinkPresentation(file: TFile, visibleText: string): PreAllocatedPresentation {
 		const rawProps = fetchTargetAttributesCached(
@@ -332,6 +333,14 @@ export class FlyweightEngine {
 		return populatePresentationPool(resolution);
 	}
 
+	/**
+	 * Batch-evaluates an iterable collection of external items within a non-blocking
+	 * frame budget, yielding to requestAnimationFrame whenever elapsed time reaches budgetMs.
+	 *
+	 * @remarks
+	 * The `pool` passed to `onItemPrepared` is a shared static buffer mutated on each iteration.
+	 * Consumers must read or apply its properties synchronously inside the callback.
+	 */
 	public async prepareBatchForExternal<T>(
 		items: Iterable<T>,
 		getFile: (item: T) => TFile,

@@ -98,12 +98,13 @@ export default class ResuperchargedLinks extends Plugin {
 		]);
 
 		this.app.workspace.onLayoutReady((): void => {
+			this.flyweightEngine.syncThemeMode();
 			this.cacheManager.clearAttrCycleCache();
 			initViewObservers(this);
 
 			const seenDocs = new Set<Document>();
 
-			// Sikre hovedvinduet først (i tilfelle workspace starter helt uten åpne leaves)
+			// Register root window first in case workspace initializes with zero open leaves
 			const rootDoc: Document | null = document ?? null;
 			if (rootDoc !== null) {
 				seenDocs.add(rootDoc);
@@ -113,7 +114,7 @@ export default class ResuperchargedLinks extends Plugin {
 			this.app.workspace.iterateAllLeaves((leaf: WorkspaceLeaf) => {
 				const container: HTMLElement | null = leaf.view?.containerEl ?? null;
 				if (container !== null && container.isConnected) {
-					// Registrer modal-observer én gang per unikt vindu (pop-out støtte)
+					// Register modal observer once per unique document (supports pop-out windows)
 					const ownerDoc: Document | null = container.ownerDocument ?? null;
 					if (ownerDoc !== null && !seenDocs.has(ownerDoc)) {
 						seenDocs.add(ownerDoc);
@@ -122,7 +123,7 @@ export default class ResuperchargedLinks extends Plugin {
 				}
 			});
 
-			// Kjør én samlet stiloppdatering etter at alle observers er på plass
+			// Execute a single unified style sweep once all observers are active
 			updateVisibleLinks(this.app, this);
 		});
 
@@ -137,10 +138,7 @@ export default class ResuperchargedLinks extends Plugin {
 		}
 
 		removeStylingFromViews(this);
-
-		if (typeof purgeAndResetAllTabHeaders === "function") {
-			purgeAndResetAllTabHeaders(this.app, this);
-		}
+		purgeAndResetAllTabHeaders(this.app, this);
 		disconnectAllObservers(this);
 		document.body.removeClass("scl-enable-folder-notes");
 	}

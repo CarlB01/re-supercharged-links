@@ -95,11 +95,11 @@ export class AttributeCacheManager {
 
 	public registerIndexedKey(path: string, key: string): void {
 		if (path.length === 0 || key.length === 0) return;
-		
+
 		const normalizedPath: string = normalizeCachePath(path);
 
-		let set: Set<string> | undefined = this.pathIndex.get(normalizedPath);
-		if (set === undefined) { 
+		let set: Set<string> | null = this.pathIndex.get(normalizedPath) ?? null;
+		if (set === null) {
 			set = new Set<string>();
 			this.pathIndex.set(normalizedPath, set);
 		}
@@ -111,8 +111,8 @@ export class AttributeCacheManager {
 
 		const normalizedPath: string = normalizeCachePath(path);
 
-		const set: Set<string> | undefined = this.pathIndex.get(normalizedPath);
-		if (set !== undefined) {
+		const set: Set<string> | null = this.pathIndex.get(normalizedPath) ?? null;
+		if (set !== null) {
 			set.delete(key);
 			if (set.size === 0) {
 				this.pathIndex.delete(normalizedPath);
@@ -122,11 +122,11 @@ export class AttributeCacheManager {
 
 	public invalidatePath(path: string): void {
 		if (path.length === 0) return;
-		
-		const normalizedPath: string = normalizeCachePath(path);
-		const targetKeys: Set<string> | undefined = this.pathIndex.get(normalizedPath);
 
-		if (targetKeys !== undefined) {
+		const normalizedPath: string = normalizeCachePath(path);
+		const targetKeys: Set<string> | null = this.pathIndex.get(normalizedPath) ?? null;
+
+		if (targetKeys !== null) {
 			for (const key of targetKeys) {
 				this.attrCycleCache.delete(key);
 				this.attrCacheTouchedAt.delete(key);
@@ -213,18 +213,18 @@ export class AttributeCacheManager {
 
 		const pathsToDelete: string[] = [];
 
+		// Keys in pathIndex are already normalized via normalizeCachePath()
 		for (const currentPath of this.pathIndex.keys()) {
-			const cleanCurrent: string = normalizeCachePath(currentPath);
-			if (cleanCurrent === normalizedPrefix || cleanCurrent.startsWith(cleanPrefix)) {
+			if (currentPath === normalizedPrefix || currentPath.startsWith(cleanPrefix)) {
 				pathsToDelete.push(currentPath);
 			}
 		}
 
 		const deleteLen = pathsToDelete.length;
 		for (let i = 0; i < deleteLen; i++) {
-			const targetPath = pathsToDelete[i];
-			if (targetPath !== undefined) {
-				this.invalidatePath(targetPath); 
+			const targetPath = pathsToDelete[i] ?? null;
+			if (targetPath !== null) {
+				this.invalidatePath(targetPath);
 			}
 		}
 	}
@@ -237,7 +237,7 @@ export class AttributeCacheManager {
 
 	public getOrRegisterLucideClass(iconName: string, position: "before" | "after"): string | null {
 		const targetCache = position === "before" ? this.lucideBeforeClassCache : this.lucideAfterClassCache;
-		const cached: string | null | undefined = targetCache.get(iconName);
+		const cached = targetCache.get(iconName);
 		if (cached !== undefined) {
 			return cached;
 		}
@@ -255,7 +255,7 @@ export class AttributeCacheManager {
 			return null;
 		}
 
-		const fallbackAlreadyCached: string | null | undefined = targetCache.get(resolvedName);
+		const fallbackAlreadyCached = targetCache.get(resolvedName);
 		if (fallbackAlreadyCached !== undefined) {
 			targetCache.set(iconName, fallbackAlreadyCached);
 			return fallbackAlreadyCached;
@@ -295,11 +295,8 @@ export class AttributeCacheManager {
 	public flushPendingRefresh(): void {
 		if (this.pendingChangedPaths.size === 0 && this.pendingChangedPrefixes.size === 0) return;
 
-		const pathSet = new Set<string>();
-		this.pendingChangedPaths.forEach((p) => pathSet.add(p));
-		
-		const changedPrefixes: string[] = [];
-		this.pendingChangedPrefixes.forEach((p) => changedPrefixes.push(p));
+		const pathSet = new Set<string>(this.pendingChangedPaths);
+		const changedPrefixes: string[] = Array.from(this.pendingChangedPrefixes);
 
 		this.pendingChangedPaths.clear();
 		this.pendingChangedPrefixes.clear();
@@ -307,8 +304,10 @@ export class AttributeCacheManager {
 		const compactedPrefixes: string[] = compactPrefixes(changedPrefixes);
 		const prefixSet = new Set<string>();
 		for (let i = 0; i < compactedPrefixes.length; i++) {
-			const pref = compactedPrefixes[i];
-			if (pref) prefixSet.add(pref);
+			const pref = compactedPrefixes[i] ?? null;
+			if (pref !== null && pref.length > 0) {
+				prefixSet.add(pref);
+			}
 		}
 
 		const trackingActive: boolean = this.plugin.telemetry.getTrackingState();
@@ -336,34 +335,19 @@ export class AttributeCacheManager {
 
 	private pruneRecentPathTouches(nowTs: number): void {
 		if (this.recentPathTouches.size === 0) return;
-		
-		const expiredPaths: string[] = [];
+
 		for (const [path, ts] of this.recentPathTouches) {
 			if (nowTs - ts > this.PATH_TOUCH_PRUNE_AGE_MS) {
-				expiredPaths.push(path);
+				this.recentPathTouches.delete(path);
 			}
-		}
-
-		const expiredLen = expiredPaths.length;
-		for (let i = 0; i < expiredLen; i++) {
-			const path = expiredPaths[i];
-			if (path !== undefined) this.recentPathTouches.delete(path);
 		}
 
 		if (this.recentPathTouches.size > this.PATH_TOUCH_MAX_ENTRIES) {
 			let overflow: number = this.recentPathTouches.size - this.PATH_TOUCH_MAX_ENTRIES;
-			const overflowPaths: string[] = [];
-
-			for (const [path] of this.recentPathTouches) {
-				overflowPaths.push(path);
+			for (const path of this.recentPathTouches.keys()) {
+				this.recentPathTouches.delete(path);
 				overflow--;
 				if (overflow <= 0) break;
-			}
-
-			const overflowLen = overflowPaths.length;
-			for (let i = 0; i < overflowLen; i++) {
-				const path = overflowPaths[i];
-				if (path !== undefined) this.recentPathTouches.delete(path);
 			}
 		}
 	}
@@ -371,36 +355,21 @@ export class AttributeCacheManager {
 	private pruneAttrCycleCache(nowTs: number): void {
 		if (this.attrCycleCache.size === 0) return;
 
-		const expiredKeys: string[] = [];
-		for (const [key] of this.attrCycleCache) {
+		for (const key of this.attrCycleCache.keys()) {
 			const ts: number = this.attrCacheTouchedAt.get(key) ?? 0;
 			if (ts === 0 || nowTs - ts > this.ATTR_CACHE_TTL_MS) {
-				expiredKeys.push(key);
+				this.evictEntry(key);
 			}
-		}
-
-		const expiredLen = expiredKeys.length;
-		for (let i = 0; i < expiredLen; i++) {
-			const key = expiredKeys[i];
-			if (key !== undefined) this.evictEntry(key);
 		}
 
 		if (this.attrCycleCache.size > this.ATTR_CACHE_MAX_ENTRIES) {
 			let overflow: number = this.attrCycleCache.size - this.ATTR_CACHE_MAX_ENTRIES;
-			const overflowKeys: string[] = [];
-
-			for (const [key] of this.attrCacheTouchedAt) {
+			for (const key of this.attrCacheTouchedAt.keys()) {
 				if (this.attrCycleCache.has(key)) {
-					overflowKeys.push(key);
+					this.evictEntry(key);
 					overflow--;
 					if (overflow <= 0) break;
 				}
-			}
-
-			const overflowLen = overflowKeys.length;
-			for (let i = 0; i < overflowLen; i++) {
-				const key = overflowKeys[i];
-				if (key !== undefined) this.evictEntry(key);
 			}
 		}
 	}

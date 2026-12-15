@@ -57,6 +57,17 @@ Links are styled consistently across almost every surface in Obsidian, including
 
 ---
 
+## 🛠️ Usage & Commands
+
+1. Open **Settings → Re-Supercharged Links** to define rules matching **Tag**, **Attribute (Frontmatter / Dataview)**, or **Folder Path**.
+2. Customize Light/Dark text colors, background colors, borders, font weights, decorations, and Lucide/emoji icons.
+3. Open **Advanced Settings** to toggle **Tag chips (`a.tag`)**, **Folder notes**, or **Dataview inline fields**.
+4. Use the Command Palette (`Cmd/Ctrl + P`) at any time to inspect performance:
+   * `Re-Supercharged Links: Print styling performance telemetry report`
+   * `Re-Supercharged Links: Reset styling performance telemetry metrics`
+
+---
+
 ## 🎛️ Streamlined Settings & Rule Editor
 
 <img src="media/settings-search.png" alt="Unified search and quick-create toolbar" style="max-width: 100%; width: 280px; height: auto; border-radius: 8px;">
@@ -114,14 +125,44 @@ Benchmark Snapshot (Large Vault Stress Test)
 
 ---
 
-## 🛠️ Usage & Commands
+## 🔌 External Plugin Integration API
 
-1. Open **Settings → Re-Supercharged Links** to define rules matching **Tag**, **Attribute (Frontmatter / Dataview)**, or **Folder Path**.
-2. Customize Light/Dark text colors, background colors, borders, font weights, decorations, and Lucide/emoji icons.
-3. Open **Advanced Settings** to toggle **Tag chips (`a.tag`)**, **Folder notes**, or **Dataview inline fields**.
-4. Use the Command Palette (`Cmd/Ctrl + P`) at any time to inspect performance:
-   * `Re-Supercharged Links: Print styling performance telemetry report`
-   * `Re-Supercharged Links: Reset styling performance telemetry metrics`
+Re-Supercharged Links exposes a zero-allocation batch API (`prepareBatchForExternal`) designed for external plugins (such as graph views, canvas tools, or custom dashboards) that need to pre-warm metadata caches and resolve link styles across large sets of files without blocking the main thread.
+
+### What It Does
+* **Pre-warms Metadata Cache:** Populates the internal `attrCycleCache` for every target `TFile` in a single pass.
+* **Zero-Allocation Evaluation:** Evaluates active style rules and icon deduplication against visible link text, writing results into a static, pre-allocated memory buffer (`PreAllocatedPresentation`) with zero heap allocations.
+* **Frame-Budgeted Execution:** Automatically yields to `requestAnimationFrame` whenever processing exceeds the frame budget (`budgetMs`, default `5ms`), keeping Obsidian responsive even when processing thousands of items.
+
+### Usage Example
+
+```typescript
+import { TFile } from "obsidian";
+
+// Access the active Re-Supercharged Links instance
+const sclPlugin = (this.app as any).plugins?.plugins?.["re-supercharged-links"];
+
+if (sclPlugin?.flyweightEngine) {
+	await sclPlugin.flyweightEngine.prepareBatchForExternal(
+		myLinkItems,                           // Any Iterable<T>
+		(item) => item.targetFile,             // Extractor returning TFile
+		(item) => item.displayText,            // Extractor returning visible label string
+		(item, pool) => {
+			// IMPORTANT: `pool` is a shared static buffer mutated on each iteration.
+			// Consume or apply it synchronously inside this callback!
+			if (pool.hasMatch) {
+				// Option A: Apply directly to a DOM element
+				// sclPlugin.applyPoolToLinkElement(item.domEl, pool);
+
+				// Option B: Read resolved properties for custom rendering (e.g., Canvas/WebGL)
+				const textColor = pool.color;
+				const bgColor = pool.backgroundColor;
+			}
+		},
+		5 // Optional frame budget in ms (defaults to 5ms)
+	);
+}
+```
 
 ---
 
